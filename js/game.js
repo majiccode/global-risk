@@ -42,6 +42,26 @@ const THREAT_PRESETS = {
 
 const PLAYER_NATO_SHARING = new Set(["DEU", "TUR", "ITA", "BEL", "NLD"]);
 
+/* ---------- Tech tree (3 branches x 3 levels) ---------- */
+
+export const TECH_TREE = {
+  nuclear: {
+    1: { id: "nuc-1", name: "Nuclear Program", cost: 500e9, time: 60, desc: "Unlock nuclear warheads", effect: "unlock_nukes" },
+    2: { id: "nuc-2", name: "MIRV", cost: 200e9, time: 45, desc: "3 warheads per nuclear launch", effect: "mirv" },
+    3: { id: "nuc-3", name: "Stealth Warheads", cost: 500e9, time: 90, desc: "-30% intercept chance against your nukes", effect: "stealth_nukes" },
+  },
+  defense: {
+    1: { id: "def-1", name: "ABM Zone", cost: 100e9, time: 30, desc: "Unlock manual missile defense zones", effect: "abm_zone" },
+    2: { id: "def-2", name: "Early Warning", cost: 150e9, time: 45, desc: "Incoming missiles show ETA + globe warning", effect: "early_warning" },
+    3: { id: "def-3", name: "Iron Dome", cost: 300e9, time: 60, desc: "Auto-intercept zones without interceptor stock cost", effect: "iron_dome" },
+  },
+  cyber: {
+    1: { id: "cyb-1", name: "Cyber Attack", cost: 75e9, time: 30, desc: "Unlock cyber attacks against enemy nations", effect: "cyber_attack" },
+    2: { id: "cyb-2", name: "Cyber Defense", cost: 125e9, time: 45, desc: "-40% stun duration, +10% cyber success chance", effect: "cyber_defense" },
+    3: { id: "cyb-3", name: "Offensive Cyber", cost: 250e9, time: 60, desc: "Disable enemy missile launches for 30s", effect: "offensive_cyber" },
+  },
+};
+
 function rand(min, max) {
   return min + Math.random() * (max - min);
 }
@@ -111,9 +131,26 @@ export class Game {
     this.missilesFired = 0;
     this.intercepts = 0;
     this.captures = 0;
+    this.stats = {
+      missilesFired: 0,
+      missilesIntercepted: 0,
+      missilesHit: 0,
+      nukesUsed: 0,
+      casualtiesInflicted: 0,
+      casualtiesSuffered: 0,
+      gdpLost: 0,
+      gdpGained: 0,
+      captures: 0,
+      losses: 0,
+      cyberSuccess: 0,
+      cyberFailed: 0,
+    };
     this.defenseZones = [];
+    this.alliances = new Map();
+    this.ceasefires = new Map();
     this.aiAccumulator = 0;
     this.aiWorldTimer = rand(18, 32);
+    this.coalitionTimer = rand(24, 40);
     this.defeatChecked = false;
     this.cooldowns = { conventional: 0, nuke: 0 };
 
@@ -130,12 +167,17 @@ export class Game {
       c.nukes = c.meta.nukes;
       c.defense = defenseRating(c.meta);
       c.aggression = aggressionRating(c.meta, c.meta.name.length * 97 + c.iso3.charCodeAt(0) * 31);
+      c.aiPersonality = c.meta.powerScore > 40
+        ? (c.meta.nukes > 0 ? "aggressive" : "opportunistic")
+        : (Math.random() < 0.3 ? "defensive" : "opportunistic");
       c.hostility = 0;
       c.atWar = false;
       c.provokedByPlayerAt = null;
       c.cooldown = rand(6, 16);
       c.lastAttacker = null;
       c.isPlayer = false;
+      c.relations = new Map();
+      c.puppetOwner = null;
       // Country abilities (scale with powerScore so majors differ from minors)
       const ps = Math.max(1, c.meta.powerScore || 10);
       c.interceptBonus = clamp(0.6 + ps / 120, 0.6, 1.4);
@@ -216,6 +258,12 @@ export class Game {
       researchActive: false,
       researchProgress: 0,
       researchTime: 60,
+      researchBranch: null,
+      techs: {
+        nuclear: { level: 0, progress: 0 },
+        defense: { level: 0, progress: 0 },
+        cyber: { level: 0, progress: 0 },
+      },
       controlledPop: 0,
       controlledGdp: 0,
       controlledNations: 1,
@@ -332,7 +380,7 @@ export class Game {
     return path;
   }
 
-  spawnMissile({ ownerIso, isPlayer, type, targetIso, targetLat, targetLon, speedScale = 1 }) {
+  spawnMissile({ ownerIso, isPlayer, type, targetIso, targetLat, targetLon, speedScale = 1, mirv = false, mirvIndex = 0 }) {
     const site = this.findLaunchSite(ownerIso, targetLat, targetLon);
     const fromVec = latLonTo3D(site.lat, site.lon);
     const toVec = latLonTo3D(targetLat, targetLon);
@@ -357,9 +405,11 @@ export class Game {
       dead: false,
       intercepted: false,
       detected: false,
+      mirv,
+      mirvIndex,
     };
     this.missiles.push(missile);
-    this.missilesFired += isPlayer ? 1 : 0;
+    this.stats.missilesFired += isPlayer ? 1 : 0;
 
     // Pre-compute zone interception: check if missile path crosses any active defense zone
     if (!isPlayer && this.defenseZones.length > 0) {
@@ -400,7 +450,10 @@ export class Game {
     if (!targetCountry) return;
     let defense = targetCountry.defense * (targetCountry.interceptBonus || 1);
     if (targetCountry.owner === this.playerIso) defense *= this.threat.playerDefense;
-    const chance = defense * (missile.type === "nuke" ? 0.55 : 0.95);
+    let nukeInterceptMod = missile.type === "nuke" ? 0.55 : 0.95;
+    // Stealth warheads: -30% intercept chance against player nukes
+    if (missile.type === "nuke" && missile.isPlayer && this.player.stealthNukes) nukeInterceptMod *= 0.7;
+    const chance = defense * nukeInterceptMod;
     if (Math.random() > chance) return;
     if (targetCountry.interceptorStock < 1) return;
     const delay = rand(0.7, 2.2);
@@ -475,22 +528,30 @@ export class Game {
         this.toast("Your nation has no nuclear capability — fund the program", "bad");
         return;
       }
-      if (this.player.nukes < 1) {
+      const mirv = !!this.player.mirv;
+      const warheadCost = mirv ? 3 : 1;
+      if (this.player.nukes < warheadCost) {
         this.toast("No warheads available — build more", "bad");
         return;
       }
-      this.player.nukes -= 1;
-      this.nukesUsed += 1;
+      this.player.nukes -= warheadCost;
+      this.nukesUsed += warheadCost;
       this.cooldowns.nuke = 5.5;
-      this.tension = clamp(this.tension + 9, 0, 100);
-      this.spawnMissile({
-        ownerIso: this.playerIso,
-        isPlayer: true,
-        type: "nuke",
-        targetIso: targetCountry.iso3,
-        targetLat: this.target.lat,
-        targetLon: this.target.lon,
-      });
+      this.tension = clamp(this.tension + (mirv ? 18 : 9), 0, 100);
+      const launchCount = mirv ? 3 : 1;
+      for (let i = 0; i < launchCount; i++) {
+        const jitter = mirv ? rand(-0.15, 0.15) : 0;
+        this.spawnMissile({
+          ownerIso: this.playerIso,
+          isPlayer: true,
+          type: "nuke",
+          targetIso: targetCountry.iso3,
+          targetLat: this.target.lat + jitter,
+          targetLon: this.target.lon + jitter,
+          mirv: mirv,
+          mirvIndex: i,
+        });
+      }
       this.onPlayerNuclearLaunch(targetCountry);
     }
     this.updateEconomy(0);
@@ -572,6 +633,13 @@ export class Game {
     const c = this.countryByIso.get(this.playerIso);
     const effect = this.pickCyberEffect();
     if (effect.apply) effect.apply(c);
+    // Cyber Defense: reduce stun/disable duration by 40%
+    if (this.player.cyberDefense) {
+      c.powerOutageUntil = this.time + Math.max(0, c.powerOutageUntil - this.time) * 0.6;
+      c.launchDisabledUntil = this.time + Math.max(0, c.launchDisabledUntil - this.time) * 0.6;
+      c.interceptDisabledUntil = this.time + Math.max(0, c.interceptDisabledUntil - this.time) * 0.6;
+      c.cyberStunnedUntil = this.time + Math.max(0, c.cyberStunnedUntil - this.time) * 0.6;
+    }
     c.hostility = clamp(c.hostility + 20, 0, 100);
     c.atWar = true;
   }
@@ -582,6 +650,85 @@ export class Game {
       iso3: country.iso3,
       at: this.time + delay,
     });
+  }
+
+  /* ---------- Diplomacy helpers ---------- */
+
+  _relationKey(a, b) {
+    return [a, b].sort().join("-");
+  }
+
+  isAllied(a, b) {
+    return (
+      (this.alliances.get(a) && this.alliances.get(a).has(b)) ||
+      (this.alliances.get(b) && this.alliances.get(b).has(a))
+    );
+  }
+
+  isCeasefire(a, b) {
+    const until = this.ceasefires.get(this._relationKey(a, b));
+    return until != null && this.time < until;
+  }
+
+  formAlliance(a, b) {
+    if (!this.alliances.has(a)) this.alliances.set(a, new Set());
+    if (!this.alliances.has(b)) this.alliances.set(b, new Set());
+    this.alliances.get(a).add(b);
+    this.alliances.get(b).add(a);
+    this.ceasefires.delete(this._relationKey(a, b));
+    this.addEvent(`🤝 Alliance formed: ${this.countryByIso.get(a)?.name ?? a} ↔ ${this.countryByIso.get(b)?.name ?? b}`, "capture");
+  }
+
+  breakAlliance(a, b) {
+    this.alliances.get(a)?.delete(b);
+    this.alliances.get(b)?.delete(a);
+    this.addEvent(`⚡ Alliance broken: ${this.countryByIso.get(a)?.name ?? a} ↔ ${this.countryByIso.get(b)?.name ?? b}`, "warning");
+  }
+
+  offerCeasefire(a, b, duration) {
+    this.ceasefires.set(this._relationKey(a, b), this.time + duration);
+    const na = this.countryByIso.get(a)?.name ?? a;
+    const nb = this.countryByIso.get(b)?.name ?? b;
+    this.addEvent(`🕊 Ceasefire: ${na} ↔ ${nb} (${Math.round(duration)}s)`, "capture");
+  }
+
+  getRelationState(a, b) {
+    if (this.isAllied(a, b)) return "allied";
+    if (this.isCeasefire(a, b)) return "ceasefire";
+    return "peace";
+  }
+
+  /* ---------- Ally counter-strikes ---------- */
+
+  scheduleAllyCounterStrike(allyIso, targetIso, delay) {
+    const ally = this.countryByIso.get(allyIso);
+    const target = this.countryByIso.get(targetIso);
+    if (!ally || ally.owner !== allyIso || ally.iso3 === this.playerIso) return;
+    const t = this.time + delay;
+    this.pendingRetaliations.push({
+      iso3: allyIso,
+      at: t,
+      allyCounter: true,
+      originalTarget: targetIso,
+    });
+  }
+
+  /* ---------- Puppet states ---------- */
+
+  makePuppet(overlordIso, puppetIso) {
+    const puppet = this.countryByIso.get(puppetIso);
+    const overlord = this.countryByIso.get(overlordIso);
+    if (!puppet || !overlord) return;
+    puppet.puppetOwner = overlordIso;
+    puppet.owner = overlordIso;
+    puppet.integrity = 50;
+    puppet.hostility = 0;
+    puppet.atWar = false;
+    puppet.cooldown = rand(10, 20);
+    this.addEvent(`🎭 ${puppet.name} is now a puppet state of ${overlord.name}`, "capture");
+    this.toast(`${puppet.name} became a puppet state`, "good");
+    this.updateEconomy(0);
+    this.checkEnd();
   }
 
   triggerNuclearWar() {
@@ -639,16 +786,86 @@ export class Game {
   }
 
   updateResearch(dt) {
-    if (!this.player || !this.player.researchActive) return;
-    this.player.researchProgress += dt;
-    if (this.player.researchProgress >= this.player.researchTime) {
+    if (!this.player) return;
+    const branch = this.player.researchBranch;
+    if (!branch || !this.player.researchActive) return;
+    const techState = this.player.techs[branch];
+    const nextLevel = techState.level + 1;
+    const tech = TECH_TREE[branch]?.[nextLevel];
+    if (!tech) {
       this.player.researchActive = false;
-      this.player.researchProgress = 0;
-      this.player.nuclearCapable = true;
-      this.player.nukes += 2;
-      this.addEvent("Nuclear program complete. Two warheads have been assembled.", "nuke");
-      this.toast("NUCLEAR PROGRAM COMPLETE — warheads available", "gold");
+      this.player.researchBranch = null;
+      return;
+    }
+    this.player.techs[branch].progress += dt;
+    if (this.player.techs[branch].progress >= tech.time) {
+      this.player.techs[branch].level = nextLevel;
+      this.player.techs[branch].progress = 0;
+      this.player.researchActive = false;
+      this.player.researchBranch = null;
+      this.applyTechEffect(branch, nextLevel, tech);
+      this.addEvent(`Tech complete: ${tech.name} (${branch})`, "nuke");
+      this.toast(`TECH COMPLETE — ${tech.name}`, "gold");
       this.audio?.nukeLaunch?.();
+    }
+  }
+
+  nextTech(branch) {
+    const state = this.player.techs[branch];
+    const nextLevel = state.level + 1;
+    return TECH_TREE[branch]?.[nextLevel] || null;
+  }
+
+  startBranchResearch(branch) {
+    if (!this.started || this.over || !this.player) return;
+    if (this.player.researchActive && this.player.researchBranch !== branch) return;
+    const tech = this.nextTech(branch);
+    if (!tech) {
+      this.toast("Branch maxed out", "bad");
+      return;
+    }
+    if (this.player.treasury < tech.cost) {
+      this.toast(`Insufficient treasury for ${tech.name}`, "bad");
+      return;
+    }
+    this.player.treasury -= tech.cost;
+    this.player.researchActive = true;
+    this.player.researchBranch = branch;
+    this.player.researchProgress = 0;
+    this.player.techs[branch].progress = 0;
+    this.addEvent(`Research initiated: ${tech.name} (${branch})`, "info");
+    this.toast(`Research started: ${tech.name}`, "gold");
+    this.audio?.build?.();
+  }
+
+  applyTechEffect(branch, level, tech) {
+    const p = this.player;
+    const c = this.countryByIso.get(p.iso3);
+    if (branch === "nuclear") {
+      if (level === 1) {
+        p.nuclearCapable = true;
+        p.nukes += 2;
+      } else if (level === 2) {
+        p.mirv = true;
+      } else if (level === 3) {
+        p.stealthNukes = true;
+      }
+    } else if (branch === "defense") {
+      if (level === 1) {
+        p.abmZone = true;
+      } else if (level === 2) {
+        p.earlyWarning = true;
+      } else if (level === 3) {
+        p.ironDome = true;
+      }
+    } else if (branch === "cyber") {
+      if (level === 1) {
+        p.cyberCapable = true;
+      } else if (level === 2) {
+        p.cyberDefense = true;
+      } else if (level === 3) {
+        p.offensiveCyber = true;
+      }
     }
   }
 
@@ -727,13 +944,16 @@ export class Game {
         if (age > zone.duration) { zone.active = false; continue; }
         const d = (angularDistance(latLonTo3D(curLL.lat, curLL.lon), latLonTo3D(zone.centerLat, zone.centerLon)) * 180) / Math.PI;
         if (d < zone.radiusDeg) {
-          if (this.player.interceptors >= 1) {
-            this.player.interceptors -= 1;
+          const ironDome = !!this.player.ironDome;
+          if (this.player.interceptors >= 1 || ironDome) {
             const defender = this.countryByIso.get(this.playerIso);
-            if (defender) defender.interceptorStock = Math.max(0, defender.interceptorStock - 1);
+            if (!ironDome) {
+              this.player.interceptors -= 1;
+              if (defender) defender.interceptorStock = Math.max(0, defender.interceptorStock - 1);
+            }
             m.dead = true;
             m.intercepted = true;
-            this.intercepts += 1;
+            this.stats.missilesIntercepted += 1;
             this.renderer.addExplosion(curLL.lat, curLL.lon, "conventional", 0.6, false);
             this.addEvent(`Defense zone intercepts incoming missile over ${defender?.name || "territory"}`, "intercept");
             this.audio?.intercept?.();
@@ -871,22 +1091,92 @@ export class Game {
     for (const r of this.pendingRetaliations) {
       if (this.time >= r.at) {
         const c = this.countryByIso.get(r.iso3);
-        if (c && c.owner === c.iso3 && c.nukes > 0 && this.player) {
-          const target = this.choosePlayerTarget(c, true);
-          if (target) {
-            c.nukes -= 1;
-            this.tension = clamp(this.tension + 7, 0, 100);
+        if (c && c.owner === c.iso3 && this.player) {
+          if (r.allyCounter) {
+            // Ally counter-strikes the player (who struck their ally)
+            if (c.nukes > 0 && Math.random() < 0.5) {
+              c.nukes -= 1;
+              this.tension = clamp(this.tension + 7, 0, 100);
+              const target = this.choosePlayerTarget(c, true);
+              if (target) {
+                this.spawnMissile({
+                  ownerIso: c.iso3,
+                  isPlayer: false,
+                  type: "nuke",
+                  targetIso: target.iso3,
+                  targetLat: target.lat,
+                  targetLon: target.lon,
+                  speedScale: 1.05,
+                });
+              }
+            } else if (c.missiles > 0) {
+              c.missiles -= 1;
+              const target = this.choosePlayerTarget(c, false);
+              if (target) {
+                this.tension = clamp(this.tension + 4, 0, 100);
+                this.spawnMissile({
+                  ownerIso: c.iso3,
+                  isPlayer: false,
+                  type: "conventional",
+                  targetIso: target.iso3,
+                  targetLat: target.lat,
+                  targetLon: target.lon,
+                });
+              }
+            }
+          } else if (c.nukes > 0) {
+            const target = this.choosePlayerTarget(c, true);
+            if (target) {
+              c.nukes -= 1;
+              this.tension = clamp(this.tension + 7, 0, 100);
+              this.spawnMissile({
+                ownerIso: c.iso3,
+                isPlayer: false,
+                type: "nuke",
+                targetIso: target.iso3,
+                targetLat: target.lat,
+                targetLon: target.lon,
+                speedScale: 1.05,
+              });
+      }
+    }
+
+    // Coalition AI: remaining major powers gang up on a dominant player
+    if (this.player && this.player.domination > 0.4) {
+      this.coalitionTimer = (this.coalitionTimer || 0) - seconds;
+      if (this.coalitionTimer <= 0) {
+        this.coalitionTimer = rand(24, 40);
+        const coalition = this.countries.filter(
+          (c) => c.owner === c.iso3 && c.iso3 !== this.playerIso && c.meta.powerScore > 30 && c.missiles >= 1
+        );
+        const playerTargets = this.countries.filter((c) => c.owner === this.playerIso);
+        if (coalition.length >= 2 && playerTargets.length > 0) {
+          const strikers = coalition.slice(0, Math.min(3, coalition.length));
+          for (const ai of strikers) {
+            ai.missiles -= 1;
+            const target = playerTargets[Math.floor(Math.random() * playerTargets.length)];
+            const cities = this.citiesByCountry.get(target.iso3);
+            const city = cities && cities.length ? pick(cities) : null;
+            const useNuke = Math.random() < 0.3 && ai.nukes > 0;
+            if (useNuke) {
+              ai.nukes -= 1;
+              this.tension = clamp(this.tension + 8, 0, 100);
+            }
             this.spawnMissile({
-              ownerIso: c.iso3,
+              ownerIso: ai.iso3,
               isPlayer: false,
-              type: "nuke",
+              type: useNuke ? "nuke" : "conventional",
               targetIso: target.iso3,
-              targetLat: target.lat,
-              targetLon: target.lon,
-              speedScale: 1.05,
+              targetLat: (city?.lat ?? target.meta.capitalLat) + rand(-0.6, 0.6),
+              targetLon: (city?.lon ?? target.meta.capitalLon) + rand(-0.6, 0.6),
             });
           }
+          this.addEvent("🚨 Coalition strike: multiple powers attack your territories simultaneously!", "warning");
+          this.toast("COALITION STRIKE DETECTED", "bad");
         }
+      }
+    }
+  }
         r.done = true;
       }
     }
@@ -914,6 +1204,17 @@ export class Game {
     targetCountry.military = Math.max(0, targetCountry.military * (isNuke ? 0.8 : 0.985));
     targetCountry.lastAttacker = m.ownerIso;
 
+    // Stats
+    this.stats.missilesHit += 1;
+    if (isNuke) this.stats.nukesUsed += 1;
+    if (m.isPlayer) {
+      this.stats.casualtiesInflicted += popKill;
+      this.stats.gdpGained += targetCountry.gdp * (isNuke ? 0.2 : 0.025);
+    } else if (nearPlayer) {
+      this.stats.casualtiesSuffered += popKill;
+      this.stats.gdpLost += targetCountry.gdp * (isNuke ? 0.2 : 0.025);
+    }
+
     if (m.isPlayer) {
       targetCountry.hostility = clamp(targetCountry.hostility + (isNuke ? 100 : 22), 0, 100);
       targetCountry.atWar = true;
@@ -921,6 +1222,16 @@ export class Game {
       const retaliateDelay = rand(6 + this.escalationDelay, 12 + this.escalationDelay);
       if (targetCountry.nukes > 0 && targetCountry.hostility > 55 && Math.random() < 0.4) {
         this.scheduleRetaliation(targetCountry, retaliateDelay);
+      }
+      // Allies of the target counter-strike the attacker
+      if (m.isPlayer) {
+        for (const allyIso of (this.alliances.get(targetCountry.iso3) || [])) {
+          const ally = this.countryByIso.get(allyIso);
+          if (ally && ally.owner === allyIso && ally.iso3 !== this.playerIso) {
+            const delay = rand(10, 20);
+            this.scheduleAllyCounterStrike(allyIso, targetCountry.iso3, delay);
+          }
+        }
       }
       if (!isNuke) this.notifyNeighborsOfAttack(targetCountry);
     }
@@ -988,7 +1299,7 @@ export class Game {
     country.atWar = false;
 
     if (attackerIso === this.playerIso) {
-      this.captures += 1;
+      this.stats.captures += 1;
       const capturedNukes = country.nukes > 0 && this.player.nuclearCapable ? Math.floor(country.nukes * 0.15) : 0;
       if (capturedNukes > 0) {
         this.player.nukes += capturedNukes;
@@ -1003,6 +1314,7 @@ export class Game {
     } else {
       const attacker = this.countryByIso.get(attackerIso);
       if (oldOwner === this.playerIso) {
+        this.stats.losses += 1;
         this.addEvent(`You have lost control of ${country.name} to ${attacker?.name || attackerIso}.`, "warning");
         this.toast(`${country.name} lost to ${attacker?.name || attackerIso}`, "bad");
         this.audio?.alarm?.();
@@ -1021,11 +1333,19 @@ export class Game {
     let best = null;
     let bestScore = -Infinity;
     for (const c of owned) {
-      const score =
+      let score =
         c.gdp / 1e12 +
         c.population / 1e9 +
         (c.iso3 === this.playerIso ? 2 : 0) +
         (preferCapital ? 1.5 : Math.random());
+      // Personality target preferences
+      if (ai.aiPersonality === "aggressive") {
+        score *= 1.2; // aggressive AI values all targets more
+      } else if (ai.aiPersonality === "defensive") {
+        score = c.iso3 === this.playerIso ? score * 3 : score * 0.3; // focus on home nation
+      } else if (ai.aiPersonality === "opportunistic") {
+        score *= 1 + (1 - c.integrity / 100); // prefer weaker territories
+      }
       if (score > bestScore) {
         bestScore = score;
         best = c;
@@ -1057,12 +1377,21 @@ export class Game {
       if (c.owner !== c.iso3) continue;
       if (c.iso3 === this.playerIso) continue;
       if (c.owner === this.playerIso) continue;
-      if (c.meta.powerScore > ai.meta.powerScore * 1.9) continue;
+      // Aggressive AI ignores powerScore disparity
+      if (ai.aiPersonality !== "aggressive" && c.meta.powerScore > ai.meta.powerScore * 1.9) continue;
       const d = angularDistance(ai.center3D, c.center3D);
-      const weight =
+      let weight =
         (1.2 / (0.4 + d)) *
         (0.6 + Math.log10(Math.max(1e6, c.meta.population)) / 12) *
         (0.6 + c.meta.powerScore / 50);
+      // Opportunistic: prefer weaker targets (low integrity)
+      if (ai.aiPersonality === "opportunistic") {
+        weight *= 1 + (1 - c.integrity / 100);
+      }
+      // Defensive: prefer nearby targets
+      if (ai.aiPersonality === "defensive") {
+        weight *= 1 + (1 - d);
+      }
       candidates.push({ c, weight });
     }
     if (candidates.length === 0) return null;
@@ -1098,11 +1427,36 @@ export class Game {
     for (const ai of this.countries) {
       if (ai.owner !== ai.iso3 || ai.iso3 === this.playerIso) continue;
       if (this.time < this.graceUntil) continue;
+
+      // AI offers ceasefire when heavily damaged
+      if (
+        ai.atWar &&
+        !this.isCeasefire(ai.iso3, this.playerIso) &&
+        !this.isAllied(ai.iso3, this.playerIso)
+      ) {
+        const popLoss = 1 - ai.population / Math.max(1, ai.meta.population);
+        if ((ai.integrity < 30 || popLoss > 0.4) && ai.hostility > 20) {
+          this.offerCeasefire(ai.iso3, this.playerIso, rand(60, 120));
+          ai.atWar = false;
+          ai.hostility = clamp(ai.hostility - 30, 0, 100);
+          this.addEvent(`🕊 ${ai.name} offers a ceasefire after heavy losses`, "capture");
+          this.toast(`${ai.name} seeks peace`, "good");
+        }
+      }
+
       if (ai.cyberStunnedUntil > this.time) continue;
       if (ai.cooldown > 0) continue;
 
+      // AI personality modifiers
+      let persAgg = 1.0;
+      let persNuke = 1.0;
+      if (ai.aiPersonality === "aggressive") { persAgg = 1.4; persNuke = 1.4; }
+      else if (ai.aiPersonality === "defensive") { persAgg = 0.6; persNuke = 0.5; }
+      else if (ai.aiPersonality === "opportunistic") { persAgg = 1.0; persNuke = 0.8; }
+
       const aggression =
         ai.aggression *
+        persAgg *
         this.threat.aiAggression *
         (1 + this.tension / 130) *
         (1 + playerStrength * 0.45) *
@@ -1122,9 +1476,9 @@ export class Game {
           const nukeWilling =
             ai.nukes > 0 &&
             (this.nuclearWar ||
-              ai.hostility > 65 ||
+              ai.hostility > (65 / persNuke) ||
               this.tension > 72 ||
-              (ai.hostility > 40 && Math.random() < 0.18 * this.threat.nukeWillingness));
+              (ai.hostility > 40 && Math.random() < 0.18 * this.threat.nukeWillingness * persNuke));
           const type = nukeWilling ? "nuke" : "conventional";
           if (type === "nuke" && ai.nukes > 0) {
             ai.nukes -= 1;
@@ -1281,20 +1635,31 @@ export class Game {
     const attacker = this.countryByIso.get(this.playerIso);
     const power = attacker ? attacker.cyberPower : 1;
     const defense = target.cyberDefense || 1;
-    const successChance = clamp(0.35 + (power - defense) * 0.18, 0.15, 0.85);
+    let successChance = clamp(0.35 + (power - defense) * 0.18, 0.15, 0.85);
+    // Cyber Defense: +10% success chance
+    if (this.player.cyberDefense) successChance = clamp(successChance + 0.10, 0.15, 0.95);
     this.player.treasury -= this.player.cyberCost;
 
     if (Math.random() < successChance) {
       const effect = this.pickCyberEffect();
       effect.apply(target);
-      const stunSeconds = rand(25, 55) * (1 + (target.integrityDamageTaken / 100));
+      let stunSeconds = rand(25, 55) * (1 + (target.integrityDamageTaken / 100));
+      // Cyber Defense: -40% stun duration for target... actually this applies to player being stunned
+      // For offensive: player's cyber defense reduces stun when player is targeted, not when attacking
       target.cyberStunnedUntil = this.time + stunSeconds;
       target.hostility = clamp(target.hostility + 30, 0, 100);
       target.atWar = true;
+      // Offensive Cyber: disable enemy missile launches for 30s
+      if (this.player.offensiveCyber) {
+        target.launchDisabledUntil = this.time + 30;
+        this.addEvent(`☣ Offensive cyber disables ${target.name} launches for 30s`, "cyber");
+      }
       this.addEvent(`☣ Cyber attack on ${target.name} succeeded — ${effect.label} (${Math.round(stunSeconds)}s)`, "cyber");
+      this.stats.cyberSuccess += 1;
       this.toast(`Cyber strike hit ${target.name}`, "good");
       this.audio?.build?.();
     } else {
+      this.stats.cyberFailed += 1;
       target.hostility = clamp(target.hostility + 15, 0, 100);
       this.addEvent(`☣ Cyber attack on ${target.name} failed — traceback detected`, "cyber");
       this.toast(`Cyber strike on ${target.name} failed`, "bad");
@@ -1312,22 +1677,6 @@ export class Game {
     this.defenseZones.push(zone);
     if (this.defenseZones.length > 20) this.defenseZones.shift();
     return zone;
-  }
-
-  startResearch() {
-    if (!this.started || this.over || !this.player) return;
-    if (this.player.nuclearCapable) return;
-    if (this.player.researchActive) return;
-    if (this.player.treasury < this.player.researchCost) {
-      this.toast("Insufficient treasury for a nuclear program", "bad");
-      return;
-    }
-    this.player.treasury -= this.player.researchCost;
-    this.player.researchActive = true;
-    this.player.researchProgress = 0;
-    this.addEvent("Nuclear program initiated. Warhead assembly begins.", "info");
-    this.toast("Nuclear program initiated", "gold");
-    this.audio?.build?.();
   }
 
   setSpeed(speed) {
@@ -1382,5 +1731,9 @@ export class Game {
         !m.isPlayer &&
         this.countryByIso.get(m.targetIso)?.owner === this.playerIso
     );
+  }
+
+  getStats() {
+    return { ...this.stats };
   }
 }

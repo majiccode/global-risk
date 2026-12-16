@@ -1,5 +1,6 @@
 import { AudioManager } from "./audio.js";
 import { formatPop, formatMoney, formatMoneyB, formatNum, formatDistanceKm, flagEmoji } from "./geo.js";
+import { TECH_TREE } from "./game.js";
 
 const THREAT_PRESETS = {
   low: { aiAggression: 0.6, aiCooldown: 1.45, playerIncome: 1.22, playerDefense: 1.15, nukeWillingness: 0.55 },
@@ -35,16 +36,19 @@ export class UIController {
       "stat-treasury", "stat-income", "stat-missiles", "stat-interceptors", "stat-nukes", "stat-nations", "stat-population",
       "domination-pct", "domination-bar", "game-clock", "btn-pause",
       "world-pop-controlled", "defcon-value", "tension-val", "tension-bar",
-      "btn-help", "btn-sound", "btn-restart",
+      "btn-help", "btn-sound", "btn-restart", "btn-diplomacy",
+      "diplomacy-panel", "diplomacy-close", "diplomacy-list",
+      "tech-panel", "tech-close", "tech-content",
       "target-panel", "target-close", "target-flag", "target-eyebrow", "target-name", "target-sub",
       "target-integrity-val", "target-integrity-bar", "target-pop", "target-gdp", "target-mil",
       "target-nukes", "target-defense", "target-distance", "target-owner-line",
       "btn-conventional", "conv-meta", "btn-nuke", "nuke-meta", "btn-launch-interceptor", "int-meta", "btn-launch-cyber", "cyber-meta", "btn-focus",
+      "btn-propose-alliance", "ally-meta", "btn-offer-peace", "peace-meta",
       "btn-build-missile", "build-missile-cost", "btn-build-interceptor", "build-interceptor-cost", "btn-build-nuke", "build-nuke-cost",
       "btn-research", "research-cost", "zoom-value",
       "alerts", "toasts",
       "help-panel", "help-close",
-      "end-screen", "end-kicker", "end-title", "end-text", "end-pop", "end-nations", "end-nukes", "end-missiles", "end-restart",
+      "end-screen", "end-kicker", "end-title", "end-text", "end-pop", "end-nations", "end-nukes", "end-missiles", "end-intercepted", "end-hit", "end-cas-inf", "end-cas-suf", "end-cap-loss", "end-cyber", "end-restart",
     ];
     for (const id of ids) {
       this.el[id] = document.getElementById(id);
@@ -141,6 +145,96 @@ export class UIController {
       });
     }
 
+    // Diplomacy
+    const btnDip = this.el["btn-diplomacy"];
+    if (btnDip) {
+      btnDip.addEventListener("click", () => {
+        const hidden = this.el["diplomacy-panel"].classList.contains("hidden");
+        if (hidden) {
+          this._openDiplomacy();
+        } else {
+          this._closeDiplomacy();
+        }
+        this.audio?.play?.("click");
+      });
+    }
+    const dipClose = this.el["diplomacy-close"];
+    if (dipClose) {
+      dipClose.addEventListener("click", () => {
+        this._closeDiplomacy();
+        this.audio?.play?.("click");
+      });
+    }
+
+    // Propose alliance
+    const btnAlly = this.el["btn-propose-alliance"];
+    if (btnAlly) {
+      btnAlly.addEventListener("click", () => {
+        const c = this.game.getSelectedCountry();
+        if (!c) return;
+        this.game.formAlliance(this.game.playerIso, c.iso3);
+        this.refreshTarget(this.game);
+        if (!this.el["diplomacy-panel"].classList.contains("hidden")) this._renderDiplomacyList();
+        this.audio?.play?.("click");
+      });
+    }
+
+    // Offer peace
+    const btnPeace = this.el["btn-offer-peace"];
+    if (btnPeace) {
+      btnPeace.addEventListener("click", () => {
+        const c = this.game.getSelectedCountry();
+        if (!c) return;
+        this.game.offerCeasefire(this.game.playerIso, c.iso3, 60 + Math.floor(Math.random() * 60));
+        this.refreshTarget(this.game);
+        if (!this.el["diplomacy-panel"].classList.contains("hidden")) this._renderDiplomacyList();
+        this.audio?.play?.("click");
+      });
+    }
+
+    // Tech panel
+    const btnTech = this.el["btn-research"];
+    if (btnTech) {
+      btnTech.addEventListener("click", () => {
+        const hidden = this.el["tech-panel"].classList.contains("hidden");
+        if (hidden) {
+          this._openTechPanel();
+        } else {
+          this._closeTechPanel();
+        }
+        this.audio?.play?.("click");
+      });
+    }
+    const techClose = this.el["tech-close"];
+    if (techClose) {
+      techClose.addEventListener("click", () => {
+        this._closeTechPanel();
+        this.audio?.play?.("click");
+      });
+    }
+    const techTabs = this.el.hud?.querySelectorAll?.(".tech-tab") || [];
+    techTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        techTabs.forEach((t) => t.classList.toggle("active", t === tab));
+        this._renderTechPanel(tab.dataset.branch);
+        this.audio?.play?.("click");
+      });
+    });
+    const techContent = this.el["tech-content"];
+    if (techContent) {
+      techContent.addEventListener("click", (e) => {
+        const btn = e.target.closest(".tech-btn");
+        if (!btn) return;
+        const branch = btn.dataset.branch;
+        const level = parseInt(btn.dataset.level, 10);
+        const state = this.game.player.techs[branch];
+        if (state.level + 1 !== level) return;
+        this.game.startBranchResearch(branch);
+        this._renderTechPanel();
+        this.audio?.play?.("build");
+      });
+    }
+
     // Target panel
     const tClose = this.el["target-close"];
     if (tClose) {
@@ -212,7 +306,6 @@ export class UIController {
     const br = this.el["btn-research"];
     if (br) {
       br.addEventListener("click", () => {
-        this.game.startResearch();
         this.audio?.play?.("build");
       });
     }
@@ -457,6 +550,119 @@ export class UIController {
       cyberBtn.disabled = !canCyber;
       this.el["cyber-meta"].textContent = `${formatMoney(p.cyberCost)} · disrupt ${targetC?.name || ""}`;
     }
+
+    // diplomacy buttons
+    const allyBtn = this.el["btn-propose-alliance"];
+    const peaceBtn = this.el["btn-offer-peace"];
+    if (allyBtn && peaceBtn && targetC && targetC.owner !== p.iso3) {
+      const rel = game.getRelationState(p.iso3, targetC.iso3);
+      const isAllied = rel === "allied";
+      const isCeasefire = rel === "ceasefire";
+      allyBtn.classList.toggle("hidden", isAllied);
+      peaceBtn.classList.toggle("hidden", !isCeasefire && rel !== "peace");
+      // show peace only when at war (hostility > 0 or atWar)
+      const atWar = targetC.atWar || targetC.hostility > 0;
+      peaceBtn.style.display = atWar ? "" : "none";
+      allyBtn.style.display = "";
+      this.el["ally-meta"].textContent = "mutual defense pact";
+      this.el["peace-meta"].textContent = isCeasefire ? "ceasefire active" : "ceasefire treaty";
+    } else if (allyBtn && peaceBtn) {
+      allyBtn.style.display = "none";
+      peaceBtn.style.display = "none";
+    }
+  }
+
+  /* ---------- Diplomacy panel ---------- */
+
+  _openDiplomacy() {
+    this.el["diplomacy-panel"].classList.remove("hidden");
+    this._renderDiplomacyList();
+  }
+
+  _closeDiplomacy() {
+    this.el["diplomacy-panel"].classList.add("hidden");
+  }
+
+  _renderDiplomacyList() {
+    const list = this.el["diplomacy-list"];
+    if (!list || !this.game.player) return;
+    const p = this.game.player;
+    list.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const c of this.game.countries) {
+      if (c.iso3 === p.iso3 || c.owner !== c.iso3) continue;
+      const rel = this.game.getRelationState(p.iso3, c.iso3);
+      const row = document.createElement("div");
+      row.className = "diplomacy-row";
+      const label =
+        rel === "allied" ? "ALLIED" : rel === "ceasefire" ? "CEASEFIRE" : c.atWar || c.hostility > 0 ? "HOSTILE" : "PEACE";
+      const badgeClass = rel === "allied" ? "dip-allied" : rel === "ceasefire" ? "dip-ceasefire" : c.atWar || c.hostility > 0 ? "dip-hostile" : "dip-peace";
+      row.innerHTML = `
+        <div class="dip-info">
+          <div class="dip-name">${flagEmoji(c.meta.iso2 || c.iso3)} ${this._escape(c.name)}</div>
+          <div class="dip-relation"><span class="dip-badge ${badgeClass}">${label}</span></div>
+        </div>
+      `;
+      frag.appendChild(row);
+    }
+    list.appendChild(frag);
+  }
+
+  /* ---------- Tech research panel ---------- */
+
+  _openTechPanel(branch = "nuclear") {
+    this.el["tech-panel"].classList.remove("hidden");
+    // Activate the requested tab
+    const tabs = this.el.hud?.querySelectorAll?.(".tech-tab") || [];
+    tabs.forEach((t) => t.classList.toggle("active", t.dataset.branch === branch));
+    this._renderTechPanel(branch);
+  }
+
+  _closeTechPanel() {
+    this.el["tech-panel"].classList.add("hidden");
+  }
+
+  _renderTechPanel(branch = null) {
+    const content = this.el["tech-content"];
+    if (!content || !this.game.player) return;
+    if (!branch) {
+      const active = this.el.hud?.querySelector(".tech-tab.active");
+      branch = active ? active.dataset.branch : "nuclear";
+    }
+    const p = this.game.player;
+    const state = p.techs[branch];
+    const nextLevel = state.level + 1;
+    const nextTech = this.game.nextTech(branch);
+    content.innerHTML = "";
+    const frag = document.createDocumentFragment();
+
+    // Show all levels for this branch
+    const levels = 3;
+    for (let lvl = 1; lvl <= levels; lvl++) {
+      const tdef = TECH_TREE[branch]?.[lvl];
+      const isResearched = state.level >= lvl;
+      const isNext = lvl === nextLevel;
+      const isResearching = p.researchActive && p.researchBranch === branch && lvl === nextLevel;
+      const row = document.createElement("div");
+      row.className = `tech-row ${isResearched ? "tech-done" : ""} ${isResearching ? "tech-researching" : ""}`;
+      const progress = isResearching
+        ? Math.round((p.techs[branch].progress / tdef.time) * 100)
+        : isResearched
+          ? 100
+          : 0;
+      row.innerHTML = `
+        <div class="tech-info">
+          <div class="tech-name">${tdef.name} <span class="tech-level">L${lvl}</span></div>
+          <div class="tech-desc">${tdef.desc}</div>
+          <div class="tech-meta">${isResearched ? "RESEARCHED" : isResearching ? `RESEARCHING ${progress}%` : `COST ${formatMoney(tdef.cost)} · ${tdef.time}s`}</div>
+        </div>
+        <div class="tech-actions">
+          ${isResearched ? '<span style="color:var(--green);font-family:var(--mono);font-size:9px;">DONE</span>' : isResearching ? `<button class="tech-btn researching" disabled>RESEARCHING…</button>` : `<button class="tech-btn" data-branch="${branch}" data-level="${lvl}">START ${formatMoney(tdef.cost)}</button>`}
+        </div>
+      `;
+      frag.appendChild(row);
+    }
+    content.appendChild(frag);
   }
 
   /* ---------- per-frame update ---------- */
@@ -507,19 +713,18 @@ export class UIController {
     const speeds = this.el.hud?.querySelectorAll?.('[data-speed]') || [];
     speeds.forEach((b) => b.classList.toggle("active", parseInt(b.dataset.speed, 10) === game.speed));
 
-    // Research button visibility + progress
+    // Tech button - always visible, opens tech panel
     const br = this.el["btn-research"];
-    if (p.nuclearCapable) {
-      br.classList.add("hidden");
-    } else {
-      br.classList.remove("hidden");
-      const prog = Math.round((p.researchProgress / p.researchTime) * 100);
-      br.classList.toggle("researching", p.researchActive);
-      if (p.researchActive) {
-        this.el["research-cost"].textContent = `${prog}%`;
+    if (br) {
+      const activeBranch = p.researchBranch || "nuclear";
+      const next = this.game.nextTech(activeBranch);
+      if (next) {
+        br.classList.remove("hidden");
+        br.title = `Research: ${next.name} (${activeBranch})`;
       } else {
-        this.el["research-cost"].textContent = formatMoney(p.researchCost);
+        br.classList.add("hidden");
       }
+      br.classList.toggle("researching", p.researchActive);
     }
 
     // Action bar costs
@@ -581,8 +786,15 @@ export class UIController {
     this.el["end-text"].textContent = text;
     this.el["end-pop"].textContent = `${(game.player.domination * 100).toFixed(1)}%`;
     this.el["end-nations"].textContent = game.player.controlledNations;
-    this.el["end-nukes"].textContent = game.nukesUsed;
-    this.el["end-missiles"].textContent = game.missilesFired;
+    const s = game.getStats();
+    this.el["end-nukes"].textContent = s.nukesUsed;
+    this.el["end-missiles"].textContent = s.missilesFired;
+    this.el["end-intercepted"].textContent = s.missilesIntercepted;
+    this.el["end-hit"].textContent = s.missilesHit;
+    this.el["end-cas-inf"].textContent = s.casualtiesInflicted.toLocaleString();
+    this.el["end-cas-suf"].textContent = s.casualtiesSuffered.toLocaleString();
+    this.el["end-cap-loss"].textContent = `${s.captures} / ${s.losses}`;
+    this.el["end-cyber"].textContent = `${s.cyberSuccess} / ${s.cyberFailed}`;
   }
 
   /* ---------- helpers ---------- */

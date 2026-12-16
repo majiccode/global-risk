@@ -146,6 +146,7 @@
 
     <div id="top-actions" class="top-actions">
       <button id="btn-help" class="icon-btn" title="Help">?</button>
+      <button id="btn-diplomacy" class="icon-btn" title="Diplomacy">⚖</button>
       <button id="btn-sound" class="icon-btn" title="Toggle sound">♪</button>
       <button id="btn-restart" class="icon-btn" title="Restart">↻</button>
     </div>
@@ -189,6 +190,14 @@
         <button id="btn-launch-cyber" class="weapon-btn cyber">
           <span class="weapon-icon">⌨</span>
           <span class="weapon-label">CYBER ATTACK<small id="cyber-meta">disrupt · no fallout</small></span>
+        </button>
+        <button id="btn-propose-alliance" class="weapon-btn diplomacy hidden">
+          <span class="weapon-icon">🤝</span>
+          <span class="weapon-label">PROPOSE ALLIANCE<small id="ally-meta">mutual defense pact</small></span>
+        </button>
+        <button id="btn-offer-peace" class="weapon-btn diplomacy hidden">
+          <span class="weapon-icon">🕊</span>
+          <span class="weapon-label">OFFER PEACE<small id="peace-meta">ceasefire treaty</small></span>
         </button>
       </div>
       <button id="btn-focus" class="focus-btn">◎ FOCUS TARGET</button>
@@ -242,6 +251,33 @@
       </div>
     </div>
 
+    <div id="diplomacy-panel" class="overlay hidden">
+      <div class="help-card">
+        <button id="diplomacy-close" class="close-btn">×</button>
+        <h2>Diplomacy</h2>
+        <div class="diplomacy-list" id="diplomacy-list"></div>
+        <div class="diplomacy-hint">
+          Select a nation on the globe, then use Propose Alliance or Offer Peace from the target panel.
+        </div>
+      </div>
+    </div>
+
+    <div id="tech-panel" class="overlay hidden">
+      <div class="help-card">
+        <button id="tech-close" class="close-btn">×</button>
+        <h2>Technology Research</h2>
+        <div class="tech-tabs">
+          <button class="tech-tab active" data-branch="nuclear">Nuclear</button>
+          <button class="tech-tab" data-branch="defense">Defense</button>
+          <button class="tech-tab" data-branch="cyber">Cyber</button>
+        </div>
+        <div class="tech-branch-content" id="tech-content"></div>
+        <div class="tech-hint">
+          Research one tech per branch. Costs treasury + time. Effects are permanent.
+        </div>
+      </div>
+    </div>
+
     <div id="end-screen" class="overlay hidden">
       <div class="end-card">
         <div class="end-kicker" id="end-kicker">GLOBAL DOMINATION</div>
@@ -252,6 +288,12 @@
           <div><span>NATIONS CONTROLLED</span><b id="end-nations">0</b></div>
           <div><span>WARHEADS USED</span><b id="end-nukes">0</b></div>
           <div><span>MISSILES FIRED</span><b id="end-missiles">0</b></div>
+          <div><span>MISSILES INTERCEPTED</span><b id="end-intercepted">0</b></div>
+          <div><span>MISSILES HIT</span><b id="end-hit">0</b></div>
+          <div><span>CASUALTIES INFLICTED</span><b id="end-cas-inf">0</b></div>
+          <div><span>CASUALTIES SUFFERED</span><b id="end-cas-suf">0</b></div>
+          <div><span>CAPTURES / LOSSES</span><b id="end-cap-loss">0 / 0</b></div>
+          <div><span>CYBER SUCCESS / FAIL</span><b id="end-cyber">0 / 0</b></div>
         </div>
         <button id="end-restart" class="primary-btn">COMMAND A NEW NATION</button>
       </div>
