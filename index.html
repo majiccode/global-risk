@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLOBAL RISK — Orbital Command</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="globe"></canvas>
+
+  <div id="loading" class="overlay">
+    <div class="loading-box">
+      <div class="loading-ring"></div>
+      <div class="loading-title">INITIALIZING ORBITAL COMMAND</div>
+      <div class="loading-sub" id="loading-sub">Loading planetary borders &amp; population data…</div>
+    </div>
+  </div>
+
+  <div id="start-screen" class="overlay hidden">
+    <div class="start-shell">
+      <header class="start-header">
+        <div class="brand">
+          <div class="brand-mark">GR</div>
+          <div>
+            <h1>GLOBAL<span>RISK</span></h1>
+            <p class="tagline">ORBITAL COMMAND · WORLD DOMINATION</p>
+          </div>
+        </div>
+        <div class="start-meta">
+          <span class="live-dot"></span>
+          <span>LIVE WORLD DATA</span>
+          <span class="sep">/</span>
+          <span id="start-data-meta">177 NATIONS · 8.05B PEOPLE</span>
+        </div>
+      </header>
+
+      <div class="start-grid">
+        <section class="briefing">
+          <h2>Choose your nation</h2>
+          <p class="briefing-lead">
+            You command one nation with one goal: dominate the planet. Build missiles,
+            develop warheads, and strike anywhere on Earth. Rival powers will detect your
+            launches, intercept what they can, and retaliate. The map is real. The escalation is yours.
+          </p>
+
+          <div class="briefing-points">
+            <div class="briefing-point">
+              <span class="bp-num">01</span>
+              <div><b>Select a target</b><br />Click any enemy territory on the globe to designate a strike.</div>
+            </div>
+            <div class="briefing-point">
+              <span class="bp-num">02</span>
+              <div><b>Launch &amp; escalate</b><br />Conventional missiles weaken. Nuclear strikes devastate — and invite retaliation.</div>
+            </div>
+            <div class="briefing-point">
+              <span class="bp-num">03</span>
+              <div><b>Take the world</b><br />Break a nation's integrity to occupy it. Control 60% of world population to win.</div>
+            </div>
+          </div>
+
+          <div class="threat-picker">
+            <div class="threat-label">AI THREAT LEVEL</div>
+            <div class="segmented" id="threat-segmented">
+              <button data-threat="low">Low</button>
+              <button data-threat="standard" class="active">Standard</button>
+              <button data-threat="high">High</button>
+            </div>
+            <p class="threat-desc" id="threat-desc">Standard doctrine. Rivals defend, intercept, and retaliate when provoked.</p>
+          </div>
+
+          <div class="data-note">
+            <span>DATA</span> Natural Earth borders · World Bank population &amp; GDP (2023) · SIPRI nuclear forces · Natural Earth cities
+          </div>
+        </section>
+
+        <section class="nation-picker">
+          <div class="picker-toolbar">
+            <input id="nation-search" type="search" placeholder="Search nations…" autocomplete="off" />
+            <button id="random-nation" class="ghost-btn" title="Pick a random nation">RANDOM</button>
+          </div>
+          <div class="picker-hint">
+            <span><i class="dot nuclear"></i> Nuclear power</span>
+            <span><i class="dot sharing"></i> NATO sharing</span>
+            <span><i class="dot latent"></i> Latent program</span>
+          </div>
+          <div id="nation-grid" class="nation-grid"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="player-panel" class="panel player-panel">
+      <div class="player-head">
+        <div class="flag-badge" id="player-flag">US</div>
+        <div class="player-id">
+          <div class="eyebrow">COMMANDING NATION</div>
+          <div class="player-name" id="player-name">United States</div>
+          <div class="player-sub" id="player-sub">Washington, D.C. · Nuclear power</div>
+        </div>
+      </div>
+      <div class="integrity-row">
+        <span>HOMELAND INTEGRITY</span>
+        <span id="player-integrity-val">100%</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill integrity" id="player-integrity-bar"></div></div>
+      <div class="player-stats">
+        <div class="pstat"><span>TREASURY</span><b id="stat-treasury">$0B</b></div>
+        <div class="pstat"><span>INCOME</span><b id="stat-income" class="positive">+$0B/s</b></div>
+        <div class="pstat"><span>MISSILES</span><b id="stat-missiles">0</b></div>
+        <div class="pstat"><span>INTERCEPTORS</span><b id="stat-interceptors">0</b></div>
+        <div class="pstat"><span>WARHEADS</span><b id="stat-nukes">0</b></div>
+        <div class="pstat"><span>NATIONS</span><b id="stat-nations">1</b></div>
+        <div class="pstat"><span>POPULATION</span><b id="stat-population">0</b></div>
+      </div>
+    </div>
+
+    <div id="world-panel" class="panel world-panel">
+      <div class="world-head">
+        <div>
+          <div class="eyebrow">WORLD DOMINATION</div>
+          <div class="domination-value"><span id="domination-pct">0.0%</span><span class="domination-goal">/ 60% TO WIN</span></div>
+        </div>
+        <div class="clock-box">
+          <div class="clock" id="game-clock">00:00</div>
+          <div class="speed-controls">
+            <button id="btn-pause" title="Pause (Space)">❚❚</button>
+            <button data-speed="1" class="speed active">1×</button>
+            <button data-speed="2" class="speed">2×</button>
+            <button data-speed="3" class="speed">3×</button>
+          </div>
+        </div>
+      </div>
+      <div class="bar-bg domination-bar"><div class="bar-fill domination" id="domination-bar"></div><div class="goal-tick"></div></div>
+      <div class="world-sub">
+        <span id="world-pop-controlled">0 controlled</span>
+        <span class="defcon-wrap">DEFCON <b id="defcon-value" class="defcon-5">5</b></span>
+      </div>
+      <div class="tension-row">
+        <span>GLOBAL TENSION</span>
+        <span id="tension-val">0%</span>
+      </div>
+      <div class="bar-bg tension-bar"><div class="bar-fill tension" id="tension-bar"></div></div>
+    </div>
+
+    <div id="top-actions" class="top-actions">
+      <button id="btn-help" class="icon-btn" title="Help">?</button>
+      <button id="btn-sound" class="icon-btn" title="Toggle sound">♪</button>
+      <button id="btn-restart" class="icon-btn" title="Restart">↻</button>
+    </div>
+
+    <div id="target-panel" class="panel target-panel hidden">
+      <button id="target-close" class="close-btn">×</button>
+      <div class="target-head">
+        <div class="flag-badge small" id="target-flag">RU</div>
+        <div>
+          <div class="eyebrow" id="target-eyebrow">TARGET DESIGNATED</div>
+          <div class="target-name" id="target-name">Russia</div>
+          <div class="target-sub" id="target-sub">Moscow · Europe</div>
+        </div>
+      </div>
+      <div class="target-integrity">
+        <div class="integrity-row"><span>INTEGRITY</span><span id="target-integrity-val">100%</span></div>
+        <div class="bar-bg"><div class="bar-fill integrity enemy" id="target-integrity-bar"></div></div>
+      </div>
+      <div class="target-stats">
+        <div class="tstat"><span>POPULATION</span><b id="target-pop">-</b></div>
+        <div class="tstat"><span>GDP</span><b id="target-gdp">-</b></div>
+        <div class="tstat"><span>MILITARY</span><b id="target-mil">-</b></div>
+        <div class="tstat"><span>WARHEADS</span><b id="target-nukes">-</b></div>
+        <div class="tstat"><span>DEFENSE</span><b id="target-defense">-</b></div>
+        <div class="tstat"><span>DISTANCE</span><b id="target-distance">-</b></div>
+      </div>
+      <div class="target-owner-line" id="target-owner-line"></div>
+      <div class="weapon-buttons">
+        <button id="btn-conventional" class="weapon-btn conventional">
+          <span class="weapon-icon">▲</span>
+          <span class="weapon-label">CONVENTIONAL STRIKE<small id="conv-meta">1 missile · ~10 dmg</small></span>
+        </button>
+        <button id="btn-nuke" class="weapon-btn nuclear">
+          <span class="weapon-icon">☢</span>
+          <span class="weapon-label">NUCLEAR STRIKE<small id="nuke-meta">1 warhead · ~50 dmg</small></span>
+        </button>
+        <button id="btn-launch-interceptor" class="weapon-btn intercept">
+          <span class="weapon-icon">↟</span>
+          <span class="weapon-label">LAUNCH INTERCEPTOR<small id="int-meta">1 interceptor · shoot down</small></span>
+        </button>
+        <button id="btn-launch-cyber" class="weapon-btn cyber">
+          <span class="weapon-icon">⌨</span>
+          <span class="weapon-label">CYBER ATTACK<small id="cyber-meta">disrupt · no fallout</small></span>
+        </button>
+      </div>
+      <button id="btn-focus" class="focus-btn">◎ FOCUS TARGET</button>
+    </div>
+
+    <div id="action-bar" class="panel action-bar">
+      <button id="btn-build-missile" class="action-btn">
+        <span class="action-name">BUILD MISSILE</span>
+        <span class="action-cost" id="build-missile-cost">$12B</span>
+      </button>
+      <button id="btn-build-interceptor" class="action-btn">
+        <span class="action-name">BUILD INTERCEPTOR</span>
+        <span class="action-cost" id="build-interceptor-cost">$8B</span>
+      </button>
+      <button id="btn-build-nuke" class="action-btn">
+        <span class="action-name">BUILD WARHEAD</span>
+        <span class="action-cost" id="build-nuke-cost">$90B</span>
+      </button>
+      <button id="btn-research" class="action-btn research hidden">
+        <span class="action-name">NUCLEAR PROGRAM</span>
+        <span class="action-cost" id="research-cost">$500B</span>
+      </button>
+      <div class="action-divider"></div>
+      <div class="zoom-readout"><span>ZOOM</span><b id="zoom-value">1.0×</b></div>
+    </div>
+
+    <div id="alerts" class="alerts"></div>
+    <div id="toasts" class="toasts"></div>
+
+    <div id="help-panel" class="overlay hidden">
+      <div class="help-card">
+        <button id="help-close" class="close-btn">×</button>
+        <h2>Command Briefing</h2>
+        <div class="help-grid">
+          <div>
+            <h3>Globe controls</h3>
+            <p><b>Drag</b> to rotate the planet. <b>Scroll</b> to zoom from orbit down to regional level. <b>Click</b> a nation to designate a target point.</p>
+            <h3>Combat</h3>
+            <p>Conventional missiles cost one missile and deal moderate damage. Nuclear strikes consume one warhead, devastate a region, and sharply raise global tension. Defenders may launch interceptors to shoot down incoming missiles. Build interceptors to protect your territory. When a nation's integrity reaches zero it is occupied by the last attacker.</p>
+          </div>
+          <div>
+            <h3>Economy</h3>
+            <p>Your treasury grows from the GDP of every nation you control. Build missiles and warheads, or fund a nuclear program if your nation is not yet nuclear-capable.</p>
+            <h3>Victory &amp; defeat</h3>
+            <p>Control 60% of world population to win. If you lose every nation you control, your command ends. Nuclear powers may retaliate in kind — and a full exchange can end everything.</p>
+            <h3>Hotkeys</h3>
+            <p><b>Space</b> pause · <b>1</b> conventional strike · <b>2</b> nuclear strike · <b>F</b> focus target · <b>B</b> build missile · <b>N</b> build warhead</p>
+          </div>
+        </div>
+        <div class="help-sources">Borders &amp; cities: Natural Earth (public domain). Population &amp; GDP: World Bank 2023. Nuclear forces: SIPRI 2024 estimates. Military figures: SIPRI/IISS approximations. All gameplay outcomes are fictional.</div>
+      </div>
+    </div>
+
+    <div id="end-screen" class="overlay hidden">
+      <div class="end-card">
+        <div class="end-kicker" id="end-kicker">GLOBAL DOMINATION</div>
+        <h1 id="end-title">VICTORY</h1>
+        <p id="end-text">The world is yours.</p>
+        <div class="end-stats">
+          <div><span>WORLD POPULATION</span><b id="end-pop">0%</b></div>
+          <div><span>NATIONS CONTROLLED</span><b id="end-nations">0</b></div>
+          <div><span>WARHEADS USED</span><b id="end-nukes">0</b></div>
+          <div><span>MISSILES FIRED</span><b id="end-missiles">0</b></div>
+        </div>
+        <button id="end-restart" class="primary-btn">COMMAND A NEW NATION</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
