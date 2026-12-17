@@ -38,6 +38,69 @@ const NUKES = {
   USA: 5044, RUS: 5580, CHN: 500, FRA: 290, GBR: 225,
   IND: 172, PAK: 170, ISR: 90, PRK: 50
 };
+
+// Curated approximate commodity endowments (0-100) for notable producers.
+// Other nations receive a deterministic, region-weighted fallback below.
+const RESOURCE_PRODUCTION = {
+  oil: {
+    SAU: 96, RUS: 80, USA: 76, IRN: 66, IRQ: 61, ARE: 56, KWT: 52, CAN: 55,
+    NGA: 46, VEN: 42, NOR: 37, KAZ: 36, LBY: 34, DZA: 28, AGO: 27, BRA: 26,
+    MEX: 25, CHN: 22, GBR: 16, IDN: 18, MYS: 18, QAT: 40, COL: 22, EGY: 18,
+  },
+  gas: {
+    RUS: 96, USA: 86, QAT: 81, IRN: 71, TKM: 56, CAN: 56, AUS: 52, SAU: 42,
+    DZA: 38, NOR: 36, CHN: 32, MYS: 31, NLD: 26, IDN: 26, EGY: 26, ARE: 26,
+    NGA: 26, ARG: 22, BOL: 18, GBR: 16, KAZ: 22, UZB: 22,
+  },
+  rareEarth: {
+    CHN: 96, AUS: 56, MMR: 38, USA: 34, VNM: 32, BRA: 26, IND: 22, RUS: 21,
+    ZAF: 17, CAN: 16, MYS: 16, THA: 12, MDG: 10, GRL: 12, KAZ: 12,
+  },
+  uranium: {
+    KAZ: 86, CAN: 76, AUS: 66, NAM: 46, NER: 42, RUS: 36, UZB: 30, USA: 22,
+    CHN: 22, UKR: 17, ZAF: 17, IND: 12, FRA: 11, BRA: 10, ARG: 8, MWI: 9,
+  },
+  food: {
+    USA: 92, CHN: 86, IND: 82, BRA: 76, RUS: 57, FRA: 56, IDN: 51, ARG: 51,
+    UKR: 46, CAN: 42, AUS: 37, DEU: 36, ESP: 31, PAK: 27, NGA: 26, MEX: 26,
+    TUR: 26, THA: 26, VNM: 26, POL: 22, ITA: 26, PHL: 22, EGY: 20, IRN: 20,
+  },
+};
+
+const REGION_RESOURCE_WEIGHTS = {
+  oil: { 'Africa': 12, 'Asia': 8, 'Europe': 6, 'North America': 12, 'South America': 16, 'Oceania': 6 },
+  gas: { 'Africa': 8, 'Asia': 8, 'Europe': 6, 'North America': 12, 'South America': 10, 'Oceania': 8 },
+  rareEarth: { 'Africa': 8, 'Asia': 10, 'Europe': 4, 'North America': 8, 'South America': 10, 'Oceania': 12 },
+  uranium: { 'Africa': 14, 'Asia': 8, 'Europe': 4, 'North America': 10, 'South America': 6, 'Oceania': 16 },
+  food: { 'Africa': 10, 'Asia': 12, 'Europe': 8, 'North America': 16, 'South America': 16, 'Oceania': 10 },
+};
+
+function seedHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function buildResources(iso3, region, population, gdp) {
+  const size = Math.min(1, Math.log10(Math.max(1, population)) / 9.2) * 0.65
+    + Math.min(1, Math.log10(Math.max(1, gdp)) / 14.5) * 0.35;
+  const out = {};
+  for (const commodity of Object.keys(REGION_RESOURCE_WEIGHTS)) {
+    const curated = RESOURCE_PRODUCTION[commodity]?.[iso3];
+    if (curated != null) {
+      out[commodity] = curated;
+      continue;
+    }
+    const h = seedHash(`${iso3}:${commodity}`);
+    const jitter = (h % 1000) / 1000;
+    const regionWeight = REGION_RESOURCE_WEIGHTS[commodity][region] ?? 6;
+    out[commodity] = Math.round(Math.min(42, regionWeight * (0.35 + size) * (0.5 + jitter)) * 10) / 10;
+  }
+  return out;
+}
 const NATO_SHARING = new Set(['DEU', 'TUR', 'ITA', 'BEL', 'NLD']);
 const FORMER_NUCLEAR = new Set(['ZAF', 'UKR', 'KAZ', 'BLR']);
 const LATENT = new Set(['JPN', 'IRN', 'BRA', 'KOR', 'SAU', 'TWN']);
@@ -128,6 +191,7 @@ for (const f of geo.features) {
     centerLon,
     playable,
     powerScore: Math.round(powerScore * 100) / 100,
+    resources: buildResources(iso3, p.CONTINENT || 'World', population, gdp),
   };
 }
 
@@ -140,6 +204,7 @@ const out = {
     military: 'Curated approximate SIPRI/IISS figures for major powers; GDP-based estimates elsewhere',
     cities: 'Natural Earth 1:110m Populated Places (public domain)',
     nuclear: 'SIPRI World Nuclear Forces 2024 (approximate warhead counts)',
+    resources: 'Approximate curated commodity endowments for major producers; deterministic regional estimates elsewhere',
   },
   countries,
   cities: cities.sort((a, b) => b.pop - a.pop),

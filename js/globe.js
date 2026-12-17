@@ -22,11 +22,35 @@ const PALETTE = [
   "#2e5e6b", "#6e4a22", "#44506e", "#3f6b52", "#5f2f2f", "#2f4a63",
 ];
 
+function parseColor(color) {
+  if (!color) return [120, 130, 150];
+  if (color.startsWith("#")) {
+    const hex = color.length === 4
+      ? color.slice(1).split("").map((ch) => ch + ch).join("")
+      : color.slice(1);
+    const num = parseInt(hex, 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+  const m = color.match(/rgba?\(([^)]+)\)/);
+  if (m) {
+    const parts = m[1].split(",").map((v) => parseFloat(v));
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  }
+  return [120, 130, 150];
+}
+
+function mixColor(a, b, t) {
+  const ca = parseColor(a);
+  const cb = parseColor(b);
+  const k = clamp(t, 0, 1);
+  return `rgb(${Math.round(ca[0] + (cb[0] - ca[0]) * k)},${Math.round(ca[1] + (cb[1] - ca[1]) * k)},${Math.round(ca[2] + (cb[2] - ca[2]) * k)})`;
+}
+
 function lighten(hex, amt) {
-  const num = parseInt(hex.slice(1), 16);
-  const r = Math.min(255, ((num >> 16) & 255) + amt);
-  const g = Math.min(255, ((num >> 8) & 255) + amt);
-  const b = Math.min(255, (num & 255) + amt);
+  const [r0, g0, b0] = parseColor(hex);
+  const r = Math.min(255, r0 + amt);
+  const g = Math.min(255, g0 + amt);
+  const b = Math.min(255, b0 + amt);
   return `rgb(${r},${g},${b})`;
 }
 
@@ -45,6 +69,17 @@ function makeScarTexture(type) {
     grad.addColorStop(0.68, "rgba(220, 84, 24, 0.38)");
     grad.addColorStop(0.8, "rgba(130, 160, 40, 0.18)");
     grad.addColorStop(1, "rgba(40, 60, 10, 0)");
+  } else if (type === "bio") {
+    grad.addColorStop(0, "rgba(8, 20, 6, 0.94)");
+    grad.addColorStop(0.32, "rgba(28, 62, 18, 0.84)");
+    grad.addColorStop(0.58, "rgba(70, 130, 40, 0.52)");
+    grad.addColorStop(0.78, "rgba(150, 220, 80, 0.18)");
+    grad.addColorStop(1, "rgba(60, 100, 40, 0)");
+  } else if (type === "emp") {
+    grad.addColorStop(0, "rgba(8, 14, 28, 0.9)");
+    grad.addColorStop(0.35, "rgba(30, 60, 110, 0.72)");
+    grad.addColorStop(0.65, "rgba(90, 160, 255, 0.3)");
+    grad.addColorStop(1, "rgba(40, 80, 160, 0)");
   } else {
     grad.addColorStop(0, "rgba(4, 4, 6, 0.95)");
     grad.addColorStop(0.35, "rgba(22, 16, 12, 0.82)");
@@ -57,7 +92,7 @@ function makeScarTexture(type) {
   g.arc(cx, cx, cx - 1, 0, Math.PI * 2);
   g.fill();
 
-  g.strokeStyle = type === "nuke" ? "rgba(255, 120, 50, 0.35)" : "rgba(220, 130, 60, 0.22)";
+  g.strokeStyle = type === "nuke" ? "rgba(255, 120, 50, 0.35)" : type === "bio" ? "rgba(140, 240, 100, 0.3)" : type === "emp" ? "rgba(140, 190, 255, 0.28)" : "rgba(220, 130, 60, 0.22)";
   g.lineWidth = type === "nuke" ? 3 : 2;
   g.beginPath();
   g.arc(cx, cx, cx * 0.58, 0, Math.PI * 2);
@@ -79,6 +114,18 @@ function makeFlashTexture(kind) {
     grad.addColorStop(0.42, "rgba(255, 170, 60, 0.75)");
     grad.addColorStop(0.68, "rgba(255, 70, 30, 0.32)");
     grad.addColorStop(1, "rgba(255, 30, 0, 0)");
+  } else if (kind === "bio") {
+    grad.addColorStop(0, "rgba(240, 255, 220, 1)");
+    grad.addColorStop(0.2, "rgba(170, 255, 110, 0.95)");
+    grad.addColorStop(0.46, "rgba(80, 200, 50, 0.7)");
+    grad.addColorStop(0.72, "rgba(40, 140, 30, 0.3)");
+    grad.addColorStop(1, "rgba(20, 80, 20, 0)");
+  } else if (kind === "emp") {
+    grad.addColorStop(0, "rgba(240, 250, 255, 1)");
+    grad.addColorStop(0.2, "rgba(150, 210, 255, 0.95)");
+    grad.addColorStop(0.46, "rgba(70, 140, 255, 0.65)");
+    grad.addColorStop(0.72, "rgba(40, 80, 200, 0.25)");
+    grad.addColorStop(1, "rgba(20, 40, 120, 0)");
   } else {
     grad.addColorStop(0, "rgba(255, 250, 220, 1)");
     grad.addColorStop(0.25, "rgba(255, 190, 90, 0.9)");
@@ -125,10 +172,14 @@ export class GlobeRenderer {
     this.scarTextures = {
       conventional: makeScarTexture("conventional"),
       nuke: makeScarTexture("nuke"),
+      bio: makeScarTexture("bio"),
+      emp: makeScarTexture("emp"),
     };
     this.flashTextures = {
       conventional: makeFlashTexture("conventional"),
       nuke: makeFlashTexture("nuke"),
+      bio: makeFlashTexture("bio"),
+      emp: makeFlashTexture("emp"),
     };
 
     this.stars = Array.from({ length: 520 }, () => ({
@@ -403,13 +454,16 @@ export class GlobeRenderer {
       type,
       size,
       age: 0,
-      duration: type === "nuke" ? 3.2 : 1.5,
+      duration: type === "nuke" ? 3.2 : type === "bio" ? 2.6 : 1.5,
       nearPlayer,
     });
     if (this.explosions.length > 40) this.explosions.shift();
     if (type === "nuke") {
       this.addShake(nearPlayer ? 26 : 14);
       this.triggerFlash(nearPlayer ? 0.95 : 0.6, nearPlayer ? [255, 70, 60] : [255, 230, 190]);
+    } else if (type === "bio") {
+      this.addShake(nearPlayer ? 10 : 6);
+      this.triggerFlash(nearPlayer ? 0.4 : 0.25, [130, 255, 110]);
     } else {
       this.addShake(3);
       this.triggerFlash(0.1, [255, 200, 140]);
@@ -552,6 +606,20 @@ export class GlobeRenderer {
       if (!visible) continue;
 
       let color = this.getOwnerColor(c.owner);
+      if (c.owner === c.iso3 && c.patrons && c.patrons.size > 0) {
+        let bestPatron = null;
+        let bestVal = 0;
+        for (const [patronIso, val] of c.patrons.entries()) {
+          if (val > bestVal) {
+            bestVal = val;
+            bestPatron = patronIso;
+          }
+        }
+        if (bestPatron && bestVal > 0) {
+          const patronColor = this.getOwnerColor(bestPatron);
+          color = mixColor(color, patronColor, Math.min(0.85, (bestVal / 100) * 0.9));
+        }
+      }
       if (c.iso3 === selected) color = lighten(color, 52);
       else if (c === this.hovered) color = lighten(color, 26);
       else if (c.owner === this.playerIso) color = lighten(color, 8);
@@ -828,11 +896,16 @@ export class GlobeRenderer {
         continue;
       }
       const isNuke = m.type === "nuke";
+      const isBio = m.type === "bio";
+      const isEmp = m.type === "emp";
+      const isHyp = m.type === "hypersonic";
+      const isDrone = m.type === "drones";
+      const heavy = isNuke || isBio || isEmp;
       const isPlayer = m.isPlayer;
       const color = isPlayer
-        ? isNuke ? "255, 215, 90" : "90, 225, 255"
-        : isNuke ? "255, 70, 80" : "255, 140, 90";
-      const height = isNuke ? 0.26 : 0.15;
+        ? isNuke ? "255, 215, 90" : isBio ? "130, 255, 140" : isEmp ? "160, 210, 255" : isHyp ? "255, 160, 255" : "90, 225, 255"
+        : isNuke ? "255, 70, 80" : isBio ? "110, 240, 120" : isEmp ? "130, 180, 255" : isHyp ? "255, 120, 240" : "255, 140, 90";
+      const height = heavy ? 0.26 : isHyp ? 0.2 : 0.15;
       const path = m.path;
       const idx = clamp(Math.floor(m.progress * (path.length - 1)), 0, path.length - 1);
 
@@ -841,7 +914,7 @@ export class GlobeRenderer {
       ctx.lineCap = "round";
 
       ctx.strokeStyle = `rgba(${color}, 0.16)`;
-      ctx.lineWidth = isNuke ? 5 : 3.2;
+      ctx.lineWidth = heavy ? 5 : isDrone ? 2.2 : 3.2;
       ctx.beginPath();
       let pen = false;
       for (let i = 0; i <= idx; i++) {
@@ -858,7 +931,7 @@ export class GlobeRenderer {
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(${color}, 0.85)`;
-      ctx.lineWidth = isNuke ? 1.8 : 1.2;
+      ctx.lineWidth = heavy ? 1.8 : isDrone ? 0.8 : 1.2;
       ctx.beginPath();
       pen = false;
       for (let i = 0; i <= idx; i++) {
@@ -882,7 +955,7 @@ export class GlobeRenderer {
       };
       const hp = projectPoint(cv, this.cam, R, cx, cy);
       if (hp.z > 0) {
-        const glowR = isNuke ? 14 : 8;
+        const glowR = heavy ? 14 : 8;
         const grad = ctx.createRadialGradient(hp.sx, hp.sy, 0, hp.sx, hp.sy, glowR);
         grad.addColorStop(0, `rgba(255,255,255,0.95)`);
         grad.addColorStop(0.35, `rgba(${color}, 0.85)`);
@@ -893,11 +966,11 @@ export class GlobeRenderer {
         ctx.fill();
         ctx.fillStyle = "rgba(255,255,255,0.95)";
         ctx.beginPath();
-        ctx.arc(hp.sx, hp.sy, isNuke ? 2.3 : 1.6, 0, Math.PI * 2);
+        ctx.arc(hp.sx, hp.sy, heavy ? 2.3 : 1.6, 0, Math.PI * 2);
         ctx.fill();
-        if (isNuke) {
+        if (isNuke || isBio || isEmp) {
           const pulse = 1 + Math.sin(this.time * 10 + m.id) * 0.2;
-          ctx.strokeStyle = `rgba(255, 210, 90, ${0.4 + Math.sin(this.time * 8) * 0.2})`;
+          ctx.strokeStyle = isBio ? `rgba(140, 255, 120, ${0.4 + Math.sin(this.time * 8) * 0.2})` : isEmp ? `rgba(150, 210, 255, ${0.4 + Math.sin(this.time * 8) * 0.2})` : `rgba(255, 210, 90, ${0.4 + Math.sin(this.time * 8) * 0.2})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(hp.sx, hp.sy, 9 * pulse, 0, Math.PI * 2);
@@ -1057,34 +1130,40 @@ export class GlobeRenderer {
       if (pt.z < -0.02) continue;
       const t = clamp(ex.age / ex.duration, 0, 1);
       const isNuke = ex.type === "nuke";
-      const base = isNuke ? R * 0.085 * ex.size : R * 0.032 * ex.size;
-      const ringR = base * (0.2 + t * (isNuke ? 2.4 : 1.8)) * pt.persp;
-      const alpha = (1 - t) * (isNuke ? 0.9 : 0.7);
+      const isBio = ex.type === "bio";
+      const big = isNuke || isBio;
+      const base = big ? R * 0.085 * ex.size : R * 0.032 * ex.size;
+      const ringR = base * (0.2 + t * (big ? 2.4 : 1.8)) * pt.persp;
+      const alpha = (1 - t) * (big ? 0.9 : 0.7);
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      if (isNuke) {
+      if (big) {
         for (let k = 0; k < 3; k++) {
           const rr = ringR * (1 - k * 0.18);
           if (rr <= 0) continue;
-          ctx.strokeStyle = `rgba(255, ${120 + k * 40}, ${60 + k * 20}, ${alpha * (0.7 - k * 0.16)})`;
+          const strokeColor = isBio
+            ? `rgba(${110 + k * 30}, ${210 + k * 15}, ${70 + k * 20}, ${alpha * (0.7 - k * 0.16)})`
+            : `rgba(255, ${120 + k * 40}, ${60 + k * 20}, ${alpha * (0.7 - k * 0.16)})`;
+          ctx.strokeStyle = strokeColor;
           ctx.lineWidth = 2.2 - k * 0.5;
           ctx.beginPath();
           ctx.arc(pt.sx, pt.sy, rr, 0, Math.PI * 2);
           ctx.stroke();
         }
       } else {
-        ctx.strokeStyle = `rgba(255, 150, 60, ${alpha * 0.7})`;
+        ctx.strokeStyle = ex.type === "emp" ? `rgba(140, 190, 255, ${alpha * 0.7})` : `rgba(255, 150, 60, ${alpha * 0.7})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(pt.sx, pt.sy, ringR, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      const flash = this.flashTextures[isNuke ? "nuke" : "conventional"];
-      const flashScale = (isNuke ? 1.5 : 1) * (0.5 + t * 1.6);
+      const texKey = isNuke ? "nuke" : isBio ? "bio" : ex.type === "emp" ? "emp" : "conventional";
+      const flash = this.flashTextures[texKey] || this.flashTextures.conventional;
+      const flashScale = (big ? 1.5 : 1) * (0.5 + t * 1.6);
       const fw = base * 2.2 * flashScale * pt.persp;
-      ctx.globalAlpha = Math.max(0, 1 - t * 1.25) * (isNuke ? 1 : 0.8);
+      ctx.globalAlpha = Math.max(0, 1 - t * 1.25) * (big ? 1 : 0.8);
       ctx.drawImage(flash, pt.sx - fw / 2, pt.sy - fw / 2, fw, fw);
       ctx.restore();
     }

@@ -39,23 +39,23 @@
         <section class="briefing">
           <h2>Choose your nation</h2>
           <p class="briefing-lead">
-            You command one nation with one goal: dominate the planet. Build missiles,
-            develop warheads, and strike anywhere on Earth. Rival powers will detect your
-            launches, intercept what they can, and retaliate. The map is real. The escalation is yours.
+            You command one nation with one goal: dominate the planet. Build an economy, trade
+            commodities, grow spy networks, run cyber operations, forge alliances — or strike
+            anywhere on Earth. Rival powers negotiate, trade, spy, absorb neighbours, and retaliate.
           </p>
 
           <div class="briefing-points">
             <div class="briefing-point">
               <span class="bp-num">01</span>
-              <div><b>Select a target</b><br />Click any enemy territory on the globe to designate a strike.</div>
+              <div><b>Build &amp; trade</b><br />Invest in growth, trade oil, gas, rare earths, uranium and food, and unlock seven technology branches.</div>
             </div>
             <div class="briefing-point">
               <span class="bp-num">02</span>
-              <div><b>Launch &amp; escalate</b><br />Conventional missiles weaken. Nuclear strikes devastate — and invite retaliation.</div>
+              <div><b>Diplomacy &amp; espionage</b><br />Forge alliances, offer truces, build influence and spy networks, run cyber and covert operations.</div>
             </div>
             <div class="briefing-point">
               <span class="bp-num">03</span>
-              <div><b>Take the world</b><br />Break a nation's integrity to occupy it. Control 60% of world population to win.</div>
+              <div><b>Take the world</b><br />Occupy nations by force or absorb them through influence. Win with 60% of population, GDP, or nations in your pocket.</div>
             </div>
           </div>
 
@@ -145,6 +145,13 @@
     </div>
 
     <div id="top-actions" class="top-actions">
+      <button id="btn-events" class="icon-btn events-btn" title="Events Log">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
+          <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+        </svg>
+        <span id="events-badge" class="event-badge hidden">0</span>
+      </button>
       <button id="btn-help" class="icon-btn" title="Help">?</button>
       <button id="btn-diplomacy" class="icon-btn" title="Diplomacy">⚖</button>
       <button id="btn-sound" class="icon-btn" title="Toggle sound">♪</button>
@@ -174,6 +181,13 @@
         <div class="tstat"><span>DISTANCE</span><b id="target-distance">-</b></div>
       </div>
       <div class="target-owner-line" id="target-owner-line"></div>
+      <div class="target-diplomacy">
+        <div class="td-row"><span>RELATION</span><b id="target-relation">PEACE</b></div>
+        <div class="td-row"><span>YOUR INFLUENCE</span><b id="target-influence-val">0%</b></div>
+        <div class="bar-bg sm"><div class="bar-fill influence" id="target-influence-bar"></div></div>
+        <div class="td-row"><span>SPY NETWORK</span><b id="target-spy-val">0%</b></div>
+        <div class="bar-bg sm"><div class="bar-fill spy" id="target-spy-bar"></div></div>
+      </div>
       <div class="weapon-buttons">
         <button id="btn-conventional" class="weapon-btn conventional">
           <span class="weapon-icon">▲</span>
@@ -183,22 +197,59 @@
           <span class="weapon-icon">☢</span>
           <span class="weapon-label">NUCLEAR STRIKE<small id="nuke-meta">1 warhead · ~50 dmg</small></span>
         </button>
+        <button id="btn-cruise" class="weapon-btn">
+          <span class="weapon-icon">➤</span>
+          <span class="weapon-label">PRECISION CRUISE<small id="cruise-meta">1 cruise · low intercept</small></span>
+        </button>
+        <button id="btn-drones" class="weapon-btn">
+          <span class="weapon-icon">✦</span>
+          <span class="weapon-label">DRONE SWARM<small id="drones-meta">1 swarm · hard to hit</small></span>
+        </button>
+        <button id="btn-hypersonic" class="weapon-btn">
+          <span class="weapon-icon">⚡</span>
+          <span class="weapon-label">HYPERSONIC MISSILE<small id="hypersonic-meta">1 hypersonic · high damage</small></span>
+        </button>
+        <button id="btn-emp" class="weapon-btn emp">
+          <span class="weapon-icon">◈</span>
+          <span class="weapon-label">EMP WARHEAD<small id="emp-meta">1 EMP · blind networks</small></span>
+        </button>
+        <button id="btn-bio" class="weapon-btn bio">
+          <span class="weapon-icon">☣</span>
+          <span class="weapon-label">BIOLOGICAL WARHEAD<small id="bio-meta">1 bio · requires Bio L1</small></span>
+        </button>
         <button id="btn-launch-interceptor" class="weapon-btn intercept">
           <span class="weapon-icon">↟</span>
           <span class="weapon-label">LAUNCH INTERCEPTOR<small id="int-meta">1 interceptor · shoot down</small></span>
-        </button>
-        <button id="btn-launch-cyber" class="weapon-btn cyber">
-          <span class="weapon-icon">⌨</span>
-          <span class="weapon-label">CYBER ATTACK<small id="cyber-meta">disrupt · no fallout</small></span>
         </button>
         <button id="btn-propose-alliance" class="weapon-btn diplomacy hidden">
           <span class="weapon-icon">🤝</span>
           <span class="weapon-label">PROPOSE ALLIANCE<small id="ally-meta">mutual defense pact</small></span>
         </button>
+        <button id="btn-propose-truce" class="weapon-btn diplomacy hidden">
+          <span class="weapon-icon">⏸</span>
+          <span class="weapon-label">PROPOSE TRUCE<small id="truce-meta">non-aggression pact</small></span>
+        </button>
         <button id="btn-offer-peace" class="weapon-btn diplomacy hidden">
           <span class="weapon-icon">🕊</span>
-          <span class="weapon-label">OFFER PEACE<small id="peace-meta">ceasefire treaty</small></span>
+          <span class="weapon-label">OFFER PEACE<small id="peace-meta">end hostilities</small></span>
         </button>
+        <button id="btn-send-aid" class="weapon-btn diplomacy hidden">
+          <span class="weapon-icon">💠</span>
+          <span class="weapon-label">SEND AID<small id="aid-meta">buy influence</small></span>
+        </button>
+        <button id="btn-demand-tribute" class="weapon-btn diplomacy hidden">
+          <span class="weapon-icon">⚖</span>
+          <span class="weapon-label">DEMAND TRIBUTE<small id="tribute-meta">extract funds</small></span>
+        </button>
+      </div>
+      <div class="target-section">
+        <div class="section-title">CYBER OPERATIONS <span id="cyber-cap-label"></span></div>
+        <div id="cyber-ops-grid" class="op-grid"></div>
+      </div>
+      <div class="target-section">
+        <div class="section-title">ESPIONAGE <span id="spy-network-label">NETWORK 0%</span></div>
+        <button id="btn-build-spy" class="mini-btn">BUILD SPY NETWORK <span id="build-spy-cost"></span></button>
+        <div id="spy-ops-grid" class="op-grid"></div>
       </div>
       <button id="btn-focus" class="focus-btn">◎ FOCUS TARGET</button>
     </div>
@@ -220,6 +271,14 @@
         <span class="action-name">NUCLEAR PROGRAM</span>
         <span class="action-cost" id="research-cost">$500B</span>
       </button>
+      <button id="btn-economy" class="action-btn">
+        <span class="action-name">ECONOMY</span>
+        <span class="action-cost">TRADE · GROWTH</span>
+      </button>
+      <button id="btn-arsenal" class="action-btn">
+        <span class="action-name">ARSENAL</span>
+        <span class="action-cost">WEAPONS · QUEUE</span>
+      </button>
       <div class="action-divider"></div>
       <div class="zoom-readout"><span>ZOOM</span><b id="zoom-value">1.0×</b></div>
     </div>
@@ -234,17 +293,21 @@
         <div class="help-grid">
           <div>
             <h3>Globe controls</h3>
-            <p><b>Drag</b> to rotate the planet. <b>Scroll</b> to zoom from orbit down to regional level. <b>Click</b> a nation to designate a target point.</p>
+            <p><b>Drag</b> to rotate the planet. <b>Scroll</b> to zoom. <b>Click</b> a nation to designate it as target. Nations tinted toward another colour are falling under that power's influence.</p>
             <h3>Combat</h3>
-            <p>Conventional missiles cost one missile and deal moderate damage. Nuclear strikes consume one warhead, devastate a region, and sharply raise global tension. Defenders may launch interceptors to shoot down incoming missiles. Build interceptors to protect your territory. When a nation's integrity reaches zero it is occupied by the last attacker.</p>
+            <p>Conventional, cruise, drone, hypersonic, EMP, nuclear and biological weapons each have different costs, stockpiles, damage and interception profiles. When integrity reaches zero a nation is occupied. Attacking allies or using nuclear/bio weapons sparks retaliation and global condemnation.</p>
+            <h3>Technology</h3>
+            <p>Seven research branches: Nuclear, Defense, Cyber, Bio, Espionage, Industry and Weapons. Each level unlocks new weapons, defenses, income or covert options.</p>
           </div>
           <div>
-            <h3>Economy</h3>
-            <p>Your treasury grows from the GDP of every nation you control. Build missiles and warheads, or fund a nuclear program if your nation is not yet nuclear-capable.</p>
+            <h3>Economy &amp; trade</h3>
+            <p>Income comes from controlled GDP. Trade oil, gas, rare earths, uranium and food for growth and influence. Invest treasury to raise long-term GDP growth. Resources are also required to build advanced weapons.</p>
+            <h3>Diplomacy &amp; covert action</h3>
+            <p>AI powers trade, ally and absorb weaker neighbours over time. Use the Events bell for every incoming offer, alert and demand. Build spy networks, run cyber ops and espionage, and absorb nations once influence hits 100%.</p>
             <h3>Victory &amp; defeat</h3>
-            <p>Control 60% of world population to win. If you lose every nation you control, your command ends. Nuclear powers may retaliate in kind — and a full exchange can end everything.</p>
+            <p>Win by controlling 60% of world population, 60% of global GDP, or having 60% of nations in your pocket (occupied, allied-absorbed or 80%+ influence). Lose if you control no nations.</p>
             <h3>Hotkeys</h3>
-            <p><b>Space</b> pause · <b>1</b> conventional strike · <b>2</b> nuclear strike · <b>F</b> focus target · <b>B</b> build missile · <b>N</b> build warhead</p>
+            <p><b>Space</b> pause · <b>1</b> conventional · <b>2</b> nuclear · <b>F</b> focus · <b>B</b> build missile · <b>N</b> build warhead · <b>I</b> interceptor · <b>C</b> cyber op</p>
           </div>
         </div>
         <div class="help-sources">Borders &amp; cities: Natural Earth (public domain). Population &amp; GDP: World Bank 2023. Nuclear forces: SIPRI 2024 estimates. Military figures: SIPRI/IISS approximations. All gameplay outcomes are fictional.</div>
@@ -270,11 +333,72 @@
           <button class="tech-tab active" data-branch="nuclear">Nuclear</button>
           <button class="tech-tab" data-branch="defense">Defense</button>
           <button class="tech-tab" data-branch="cyber">Cyber</button>
+          <button class="tech-tab" data-branch="bio">Bio</button>
+          <button class="tech-tab" data-branch="espionage">Espionage</button>
+          <button class="tech-tab" data-branch="industry">Industry</button>
+          <button class="tech-tab" data-branch="weapons">Weapons</button>
         </div>
         <div class="tech-branch-content" id="tech-content"></div>
         <div class="tech-hint">
           Research one tech per branch. Costs treasury + time. Effects are permanent.
         </div>
+      </div>
+    </div>
+
+    <div id="events-panel" class="overlay hidden">
+      <div class="help-card events-card">
+        <button id="events-close" class="close-btn">×</button>
+        <h2>Events Log</h2>
+        <div class="event-filters" id="event-filters">
+          <button data-filter="all" class="active">All</button>
+          <button data-filter="diplomacy">Diplomacy</button>
+          <button data-filter="trade">Trade</button>
+          <button data-filter="war">War</button>
+          <button data-filter="cyber">Cyber</button>
+          <button data-filter="espionage">Espionage</button>
+          <button data-filter="system">System</button>
+        </div>
+        <div class="events-list" id="events-list"></div>
+      </div>
+    </div>
+
+    <div id="economy-panel" class="overlay hidden">
+      <div class="help-card wide-card">
+        <button id="economy-close" class="close-btn">×</button>
+        <h2>Economy &amp; Trade</h2>
+        <div class="economy-grid">
+          <div>
+            <h3>Commodities &amp; Resources</h3>
+            <div id="commodities-list" class="commodities-list"></div>
+            <button id="btn-invest" class="primary-btn small-btn">INVEST IN GROWTH <span id="invest-cost"></span></button>
+          </div>
+          <div>
+            <h3>Active Trade Deals</h3>
+            <div id="trade-deals-list" class="trade-list"></div>
+            <h3>Propose Trade Deal</h3>
+            <div class="trade-form">
+              <select id="trade-target"></select>
+              <select id="trade-commodity"></select>
+              <select id="trade-direction">
+                <option value="import">Import</option>
+                <option value="export">Export</option>
+              </select>
+              <input id="trade-qty" type="number" min="5" max="100" value="20" title="Quantity" />
+              <button id="btn-propose-trade" class="primary-btn small-btn">PROPOSE</button>
+            </div>
+            <div class="trade-hint">AI powers evaluate deals by price, need, archetype and relations. They may accept, decline or counteroffer.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="arsenal-panel" class="overlay hidden">
+      <div class="help-card wide-card">
+        <button id="arsenal-close" class="close-btn">×</button>
+        <h2>Arsenal &amp; Production</h2>
+        <div class="arsenal-grid" id="arsenal-grid"></div>
+        <h3>Build Queue</h3>
+        <div id="build-queue-list" class="trade-list"></div>
       </div>
     </div>
 
@@ -294,6 +418,12 @@
           <div><span>CASUALTIES SUFFERED</span><b id="end-cas-suf">0</b></div>
           <div><span>CAPTURES / LOSSES</span><b id="end-cap-loss">0 / 0</b></div>
           <div><span>CYBER SUCCESS / FAIL</span><b id="end-cyber">0 / 0</b></div>
+          <div><span>GLOBAL GDP SHARE</span><b id="end-gdp">0%</b></div>
+          <div><span>NATIONS IN POCKET</span><b id="end-pocket">0%</b></div>
+          <div><span>BIO STRIKES</span><b id="end-bio">0</b></div>
+          <div><span>COVERT OPS</span><b id="end-covert">0</b></div>
+          <div><span>TRADE DEALS</span><b id="end-trade">0</b></div>
+          <div><span>NATIONS ABSORBED</span><b id="end-absorbed">0</b></div>
         </div>
         <button id="end-restart" class="primary-btn">COMMAND A NEW NATION</button>
       </div>

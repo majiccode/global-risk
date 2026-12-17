@@ -22,6 +22,8 @@ export class AudioManager {
     this.started = false;
     this.sirenOsc = null;
     this.sirenGain = null;
+    this.sirenLfo = null;
+    this.sirenStopTimer = null;
   }
 
   init() {
@@ -47,12 +49,23 @@ export class AudioManager {
   }
 
   stopSiren() {
+    if (this.sirenStopTimer) {
+      clearTimeout(this.sirenStopTimer);
+      this.sirenStopTimer = null;
+    }
     if (this.sirenOsc) {
       try { this.sirenOsc.stop(); } catch (e) {}
+      try { this.sirenOsc.disconnect(); } catch (e) {}
       this.sirenOsc = null;
+    }
+    if (this.sirenLfo) {
+      try { this.sirenLfo.stop(); } catch (e) {}
+      try { this.sirenLfo.disconnect(); } catch (e) {}
+      this.sirenLfo = null;
     }
     if (this.sirenGain) {
       try { this.sirenGain.gain.setValueAtTime(0, this.ctx.currentTime); } catch (e) {}
+      try { this.sirenGain.disconnect(); } catch (e) {}
       this.sirenGain = null;
     }
   }
@@ -177,6 +190,19 @@ export class AudioManager {
     }
   }
 
+  click() { this.play("click"); }
+  build() { this.play("build"); }
+  alarm() { this.play("alarm"); }
+  nukeLaunch() { this.play("nukeLaunch"); }
+  capture() { this.play("capture"); }
+  intercept() { this.play("intercept"); }
+  interceptor() { this.play("interceptor"); }
+  launch() { this.play("launch"); }
+  nuke() { this.play("nuke"); }
+  explosion() { this.play("explosion"); }
+  victory() { this.play("victory"); }
+  defeat() { this.play("defeat"); }
+
   startSiren() {
     if (!this.enabled || !this.ctx) return;
     this.stopSiren();
@@ -185,16 +211,18 @@ export class AudioManager {
     this.sirenOsc.type = "sawtooth";
     this.sirenGain = this.ctx.createGain();
     this.sirenGain.gain.setValueAtTime(SOUND_VOL.alarm, t);
-    const lfo = this.ctx.createOscillator();
-    lfo.type = "sine";
-    lfo.frequency.setValueAtTime(6, t);
+    this.sirenLfo = this.ctx.createOscillator();
+    this.sirenLfo.type = "sine";
+    this.sirenLfo.frequency.setValueAtTime(6, t);
     const lfoGain = this.ctx.createGain();
     lfoGain.gain.setValueAtTime(150, t);
-    lfo.connect(lfoGain);
+    this.sirenLfo.connect(lfoGain);
     lfoGain.connect(this.sirenOsc.frequency);
     this.sirenOsc.connect(this.sirenGain);
     this.sirenGain.connect(this.master);
     this.sirenOsc.start(t);
-    lfo.start(t);
+    this.sirenLfo.start(t);
+    // Alarm is a short alert, never a permanent loop.
+    this.sirenStopTimer = setTimeout(() => this.stopSiren(), 1500);
   }
 }
