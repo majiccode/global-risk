@@ -153,6 +153,15 @@ export class UIController {
       });
     }
 
+    const startScreen = this.el["start-screen"];
+    if (startScreen) {
+      startScreen.addEventListener("pointerdown", () => {
+        this.audio?.init?.();
+        this.audio?.ensure?.();
+        this.audio?.startMusic?.("menu");
+      }, { once: true });
+    }
+
     const restart = this.el["btn-restart"];
     if (restart) {
       restart.addEventListener("click", () => {
@@ -662,10 +671,12 @@ export class UIController {
     this.renderer.autoRotate = false;
     this.audio?.init?.();
     this.audio?.ensure?.();
+    this.audio?.startMusic?.("game");
   }
 
   _returnToStart() {
     this.audio?.stopSiren?.();
+    this.audio?.startMusic?.("menu");
     this._openDialogs = new Set();
     this._dialogResumeOnClose = false;
     this.game.reset();
@@ -1440,6 +1451,7 @@ export class UIController {
     this.el["tension-val"].textContent = `${Math.round(game.tension)}%`;
     this.el["tension-bar"].style.width = `${game.tension}%`;
     this.el["tension-bar"].className = "bar-fill tension" + (game.tension > 70 ? " high" : "");
+    this.audio?.setMusicIntensity?.(game.tension / 100);
 
     // Pause button text
     this._refreshPauseButton();

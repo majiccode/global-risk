@@ -945,9 +945,10 @@ export class Game {
       title: "Alliance Broken",
       body: `${na} and ${nb} have ended their alliance.`,
       category: "diplomacy",
-      severity: "warning",
+      severity: "good",
       fromIso: a === this.playerIso ? b : a,
     });
+    this.audio?.alliance?.();
   }
 
   offerCeasefire(a, b, duration) {
@@ -1152,6 +1153,7 @@ export class Game {
         }
       );
       this.toast(`Trade deal with ${other?.name || otherIso}`, "good");
+      this.audio?.trade?.();
     }
     return deal;
   }
@@ -1982,7 +1984,7 @@ export class Game {
         if (target.hostility > 70) rel.atWar = true;
         if (opId === "water" || opId === "military") target.atWar = target.atWar || target.hostility > 75;
       }
-      this.audio?.build?.();
+      this.audio?.cyber?.();
       return { ok: true, message: `${op.name} succeeded: ${label}.` };
     }
     this.stats.cyberFailed += 1;
@@ -2199,7 +2201,7 @@ export class Game {
         this.adjustRelation(this.playerIso, targetIso, -18);
         target.hostility = clamp(target.hostility + 22, 0, 100);
       }
-      this.audio?.capture?.();
+      this.audio?.spy?.();
       return { ok: true, message: summary };
     }
     // failure
@@ -2256,7 +2258,7 @@ export class Game {
         severity: "good",
       });
       this.toast(`TECH COMPLETE — ${tech.name}`, "gold");
-      this.audio?.nukeLaunch?.();
+      this.audio?.research?.();
     }
   }
 
@@ -3787,6 +3789,7 @@ export class Game {
     };
     this.defenseZones.push(zone);
     if (this.defenseZones.length > 20) this.defenseZones.shift();
+    this.audio?.defense?.();
     return zone;
   }
 
@@ -3823,6 +3826,7 @@ export class Game {
     this.victory = victory;
     this.paused = true;
     this.addEvent(victory ? "GLOBAL DOMINATION ACHIEVED" : "COMMAND COLLAPSED", victory ? "capture" : "nuke");
+    this.audio?.stopMusic?.();
     if (victory) this.audio?.victory?.();
     else this.audio?.defeat?.();
     this.ui?.showEnd?.(this, victory, text);
