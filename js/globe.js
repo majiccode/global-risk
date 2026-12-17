@@ -21,6 +21,18 @@ const PALETTE = [
   "#245c58", "#5b3a28", "#37557a", "#67413b", "#3c5c2f", "#52386d",
   "#2e5e6b", "#6e4a22", "#44506e", "#3f6b52", "#5f2f2f", "#2f4a63",
 ];
+const CITY_LIGHT_COLORS = [
+  [255, 244, 214],
+  [255, 222, 150],
+  [255, 190, 110],
+];
+const CITY_LIGHT_ALPHAS = [0.28, 0.5, 0.85];
+const CITY_LIGHT_STYLES = [];
+for (const c of CITY_LIGHT_COLORS) {
+  for (const a of CITY_LIGHT_ALPHAS) {
+    CITY_LIGHT_STYLES.push({ fill: `rgb(${c[0]},${c[1]},${c[2]})`, alpha: a });
+  }
+}
 
 function parseColor(color) {
   if (!color) return [120, 130, 150];
@@ -191,6 +203,7 @@ export class GlobeRenderer {
     }));
 
     this.cityClusters = this.buildCityClusters();
+    this.ambientLights = this.buildAmbientLights();
     this.ownerColorCache = new Map();
 
     this.isDragging = false;
@@ -406,34 +419,183 @@ export class GlobeRenderer {
 
   buildCityClusters() {
     const clusters = [];
+    const offsetLatLon = (baseLat, baseLon, ang, dist) => {
+      const dLat = baseLat + Math.sin(ang) * dist;
+      const dLon =
+        baseLon + (Math.cos(ang) * dist) / Math.max(0.2, Math.cos(baseLat * DEG));
+      return [dLat, dLon];
+    };
     for (const city of this.cities) {
       const core = latLonTo3D(city.lat, city.lon);
-      const count = clamp(Math.round((city.pop / 1e6) * 2.4), 3, 95);
-      const spread = 0.22 + (city.pop / 38e6) * 1.05;
+      const popM = city.pop / 1e6;
+      const count = clamp(Math.round(10 + Math.sqrt(popM) * 24), 6, 180);
+      const spread = 0.28 + Math.pow(popM / 36, 0.45) * 1.35;
+      const brightness = clamp(Math.pow(popM / 36, 0.2), 0.35, 1);
       const seed = hashStr(city.name + city.lat.toFixed(2) + city.lon.toFixed(2));
       let s = seed >>> 0;
       const rnd = () => {
         s = (s * 1664525 + 1013904223) >>> 0;
         return s / 4294967296;
       };
-      const subLights = [];
-      for (let i = 0; i < count; i++) {
+      const buckets = CITY_LIGHT_STYLES.map(() => []);
+      const addLight = (lat, lon, intensity) => {
+        if (!isPointOnLand(this.countries, lat, lon)) return;
+        const cRoll = rnd();
+        const colorIdx = cRoll < 0.55 ? 0 : cRoll < 0.85 ? 1 : 2;
+        const val = clamp(intensity * (0.35 + rnd() * 0.75), 0, 1);
+        const alphaIdx = val < 0.38 ? 0 : val < 0.68 ? 1 : 2;
+        const size = (0.7 + rnd() * 0.75) * (0.78 + 0.35 * intensity);
+        buckets[colorIdx * 3 + alphaIdx].push({
+          v: latLonTo3D(lat, lon),
+          size,
+        });
+      };
+
+      const coreCount = Math.max(3, Math.round(count * 0.48));
+      for (let i = 0; i < coreCount; i++) {
         const ang = rnd() * Math.PI * 2;
-        const dist = Math.pow(rnd(), 0.72) * spread;
-        const dLat = city.lat + Math.sin(ang) * dist;
-        const dLon = city.lon + (Math.cos(ang) * dist) / Math.max(0.2, Math.cos(city.lat * DEG));
-        if (isPointOnLand(this.countries, dLat, dLon)) {
-          subLights.push(latLonTo3D(dLat, dLon));
+        const dist = spread * 0.34 * Math.pow(rnd(), 0.72);
+        const [lat, lon] = offsetLatLon(city.lat, city.lon, ang, dist);
+        addLight(lat, lon, 1);
+      }
+
+      const remaining = count - coreCount;
+      const scatterCount = Math.round(remaining * 0.32);
+      const satTotal = remaining - scatterCount;
+      if (satTotal > 0) {
+        const numSats = clamp(Math.round(1 + popM * 0.55), 1, 7);
+        const weights = [];
+        let wsum = 0;
+        for (let i = 0; i < numSats; i++) {
+          const w = 0.5 + rnd();
+          weights.push(w);
+          wsum += w;
+        }
+        let placed = 0;
+        for (let si = 0; si < numSats; si++) {
+          const n =
+            si === numSats - 1
+              ? satTotal - placed
+              : Math.round((satTotal * weights[si]) / wsum);
+          placed += n;
+          const satAng = rnd() * Math.PI * 2;
+          const satDist = spread * (0.16 + rnd() * 0.74);
+          const [satLat, satLon] = offsetLatLon(city.lat, city.lon, satAng, satDist);
+          const satSpread = spread * (0.07 + rnd() * 0.09) + 0.03;
+          for (let j = 0; j < n; j++) {
+            const ang = rnd() * Math.PI * 2;
+            const dist = satSpread * Math.pow(rnd(), 0.65);
+            const [lat, lon] = offsetLatLon(satLat, satLon, ang, dist);
+            addLight(lat, lon, 0.85);
+          }
         }
       }
+
+      for (let i = 0; i < scatterCount; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const dist = spread * Math.pow(rnd(), 0.55) * 1.05;
+        const [lat, lon] = offsetLatLon(city.lat, city.lon, ang, dist);
+        addLight(lat, lon, 0.55);
+      }
+
       clusters.push({
         city,
         core,
-        subLights,
-        radius: 2.4 + (city.pop / 38e6) * 4.4,
+        buckets,
+        brightness,
+        radius: 2.0 + Math.sqrt(popM / 36) * 4.6,
       });
     }
     return clusters;
+  }
+
+  pointInCountry(country, lat, lon) {
+    for (const poly of country.rawPolygons) {
+      if (pointInRing(lon, lat, poly[0])) return true;
+    }
+    return false;
+  }
+
+  buildAmbientLights() {
+    const buckets = CITY_LIGHT_STYLES.map(() => []);
+    const citiesByCountry = new Map();
+    for (const city of this.cities) {
+      if (!citiesByCountry.has(city.country)) citiesByCountry.set(city.country, []);
+      citiesByCountry.get(city.country).push(city);
+    }
+    let rnd = Math.random;
+    const addLight = (lat, lon, intensity) => {
+      const cRoll = rnd();
+      const colorIdx = cRoll < 0.55 ? 0 : cRoll < 0.85 ? 1 : 2;
+      const val = clamp(intensity * (0.35 + rnd() * 0.75), 0, 1);
+      const alphaIdx = val < 0.38 ? 0 : val < 0.68 ? 1 : 2;
+      const size = 0.62 + rnd() * 0.62;
+      buckets[colorIdx * 3 + alphaIdx].push({
+        v: latLonTo3D(lat, lon),
+        size,
+      });
+    };
+
+    for (const country of this.countries) {
+      const pop = country.meta?.population || 0;
+      if (pop <= 0) continue;
+      let s = hashStr(country.iso3 + "ambient") >>> 0;
+      rnd = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      const count = clamp(Math.round((pop / 1e6) * 2.0), 5, 3000);
+      const cities = citiesByCountry.get(country.iso3) || [];
+      let cityTotal = 0;
+      const cityCum = [];
+      for (const city of cities) {
+        cityTotal += city.pop;
+        cityCum.push(cityTotal);
+      }
+
+      const haloCount = cities.length ? Math.round(count * 0.62) : 0;
+      let placedHalo = 0;
+      let haloAttempts = 0;
+      const maxHaloAttempts = haloCount * 4 + 16;
+      while (placedHalo < haloCount && haloAttempts < maxHaloAttempts) {
+        haloAttempts++;
+        let city = cities[0];
+        if (cityTotal > 0) {
+          const roll = rnd() * cityTotal;
+          const idx = cityCum.findIndex((c) => c >= roll);
+          if (idx >= 0) city = cities[idx];
+        }
+        const popM = city.pop / 1e6;
+        const baseSpread = 0.9 + Math.sqrt(popM) * 1.15;
+        const ang = rnd() * Math.PI * 2;
+        const dist = baseSpread * Math.pow(rnd(), 0.72);
+        const lat = city.lat + Math.sin(ang) * dist;
+        const lon =
+          city.lon +
+          (Math.cos(ang) * dist) / Math.max(0.2, Math.cos(city.lat * DEG));
+        if (lat > 84 || lat < -84) continue;
+        if (!this.pointInCountry(country, lat, lon)) continue;
+        addLight(lat, lon, 0.55 + rnd() * 0.4);
+        placedHalo++;
+      }
+
+      const fieldCount = count - placedHalo;
+      const [minLon, minLat, maxLon, maxLat] = country.bbox;
+      const lonSpan = maxLon - minLon;
+      const latSpan = maxLat - minLat;
+      let placedField = 0;
+      let fieldAttempts = 0;
+      const maxFieldAttempts = fieldCount * 18 + 40;
+      while (placedField < fieldCount && fieldAttempts < maxFieldAttempts) {
+        fieldAttempts++;
+        const lon = minLon + rnd() * lonSpan;
+        const lat = minLat + rnd() * latSpan;
+        if (!this.pointInCountry(country, lat, lon)) continue;
+        addLight(lat, lon, 0.45 + rnd() * 0.35);
+        placedField++;
+      }
+    }
+    return buckets;
   }
 
   addScar(lat, lon, type, radius) {
@@ -718,8 +880,37 @@ export class GlobeRenderer {
   drawCityLights(ctx, R, cx, cy) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    const subAlpha = clamp(0.25 + (this.cam.zoom - 0.7) * 0.16, 0.2, 0.9);
-    const dotSize = clamp(0.9 * Math.sqrt(this.cam.zoom), 0.7, 2.6);
+    const zoomScale = Math.sqrt(this.cam.zoom);
+    const dotScale = clamp(0.72 + zoomScale * 0.34, 0.62, 2.4);
+    const cosLon = Math.cos(this.cam.rotLon);
+    const sinLon = Math.sin(this.cam.rotLon);
+    const cosLat = Math.cos(this.cam.rotLat);
+    const sinLat = Math.sin(this.cam.rotLat);
+    const fov = 3.2;
+
+    for (let b = 0; b < this.ambientLights.length; b++) {
+      const bucket = this.ambientLights[b];
+      if (!bucket.length) continue;
+      const style = CITY_LIGHT_STYLES[b];
+      ctx.fillStyle = style.fill;
+      ctx.globalAlpha = style.alpha * 0.85;
+      ctx.beginPath();
+      for (const pt of bucket) {
+        const v = pt.v;
+        const x1 = v.x * cosLon - v.z * sinLon;
+        const z1 = v.x * sinLon + v.z * cosLon;
+        const y2 = v.y * cosLat - z1 * sinLat;
+        const z2 = v.y * sinLat + z1 * cosLat;
+        if (z2 <= 0.05) continue;
+        const persp = fov / (fov - z2 * 0.65);
+        const sx = cx + x1 * R * persp;
+        const sy = cy - y2 * R * persp;
+        const r = pt.size * dotScale * 0.5;
+        ctx.moveTo(sx + r, sy);
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
 
     for (const cluster of this.cityClusters) {
       const city = cluster.city;
@@ -730,26 +921,46 @@ export class GlobeRenderer {
       const alive = 1 - damage;
       if (alive <= 0.02) continue;
       const edgeFade = Math.min(1, coreProj.z * 3);
-      const radius = cluster.radius * Math.sqrt(this.cam.zoom) * (0.45 + alive * 0.55);
+      const bright = alive * edgeFade * cluster.brightness;
+      const radius = cluster.radius * zoomScale * (0.5 + alive * 0.5);
+      const glowR = radius * 2.4;
       const grad = ctx.createRadialGradient(
         coreProj.sx, coreProj.sy, 0,
-        coreProj.sx, coreProj.sy, radius * 2.6
+        coreProj.sx, coreProj.sy, glowR
       );
-      grad.addColorStop(0, `rgba(255, 253, 225, ${0.95 * edgeFade * alive})`);
-      grad.addColorStop(0.3, `rgba(253, 224, 71, ${0.7 * edgeFade * alive})`);
-      grad.addColorStop(0.7, `rgba(245, 158, 11, ${0.2 * edgeFade * alive})`);
-      grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+      grad.addColorStop(0, `rgba(255, 232, 168, ${0.28 * bright})`);
+      grad.addColorStop(0.4, `rgba(255, 198, 116, ${0.13 * bright})`);
+      grad.addColorStop(1, "rgba(255, 170, 80, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(coreProj.sx, coreProj.sy, radius * 2.6, 0, Math.PI * 2);
+      ctx.arc(coreProj.sx, coreProj.sy, glowR, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = `rgba(253, 224, 71, ${subAlpha * edgeFade * alive})`;
-      for (const sv of cluster.subLights) {
-        const sp = projectPoint(sv, this.cam, R, cx, cy);
-        if (sp.z > 0.04) ctx.fillRect(sp.sx, sp.sy, dotSize, dotSize);
+      for (let b = 0; b < cluster.buckets.length; b++) {
+        const bucket = cluster.buckets[b];
+        if (!bucket.length) continue;
+        const style = CITY_LIGHT_STYLES[b];
+        ctx.fillStyle = style.fill;
+        ctx.globalAlpha = clamp(style.alpha * bright, 0, 1);
+        ctx.beginPath();
+        for (const pt of bucket) {
+          const v = pt.v;
+          const x1 = v.x * cosLon - v.z * sinLon;
+          const z1 = v.x * sinLon + v.z * cosLon;
+          const y2 = v.y * cosLat - z1 * sinLat;
+          const z2 = v.y * sinLat + z1 * cosLat;
+          if (z2 <= 0.04) continue;
+          const persp = fov / (fov - z2 * 0.65);
+          const sx = cx + x1 * R * persp;
+          const sy = cy - y2 * R * persp;
+          const r = pt.size * dotScale * 0.5;
+          ctx.moveTo(sx + r, sy);
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        }
+        ctx.fill();
       }
     }
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 

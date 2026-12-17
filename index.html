@@ -160,6 +160,7 @@
 
     <div id="target-panel" class="panel target-panel hidden">
       <button id="target-close" class="close-btn">×</button>
+      <div class="target-scroll">
       <div class="target-head">
         <div class="flag-badge small" id="target-flag">RU</div>
         <div>
@@ -187,6 +188,20 @@
         <div class="bar-bg sm"><div class="bar-fill influence" id="target-influence-bar"></div></div>
         <div class="td-row"><span>SPY NETWORK</span><b id="target-spy-val">0%</b></div>
         <div class="bar-bg sm"><div class="bar-fill spy" id="target-spy-bar"></div></div>
+      </div>
+      <div class="target-section" id="target-trade-section">
+        <div class="section-title">TRADE <span id="target-trade-note"></span></div>
+        <div id="target-trade-deals" class="trade-list target-trade-deals"></div>
+        <div class="trade-form target-trade-form">
+          <select id="target-trade-commodity" title="Commodity"></select>
+          <select id="target-trade-direction" title="Direction">
+            <option value="import">Import</option>
+            <option value="export">Export</option>
+          </select>
+          <input id="target-trade-qty" type="number" min="5" max="100" value="20" title="Quantity" />
+          <button id="btn-target-propose-trade" class="primary-btn small-btn">PROPOSE</button>
+        </div>
+        <div class="trade-hint">AI powers weigh price, need and relations. They may accept, decline or counter.</div>
       </div>
       <div class="weapon-buttons">
         <button id="btn-conventional" class="weapon-btn conventional">
@@ -252,6 +267,7 @@
         <div id="spy-ops-grid" class="op-grid"></div>
       </div>
       <button id="btn-focus" class="focus-btn">◎ FOCUS TARGET</button>
+      </div>
     </div>
 
     <div id="action-bar" class="panel action-bar">

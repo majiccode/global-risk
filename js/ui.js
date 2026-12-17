@@ -48,6 +48,7 @@ export class UIController {
       "target-integrity-val", "target-integrity-bar", "target-pop", "target-gdp", "target-mil",
       "target-nukes", "target-defense", "target-distance", "target-owner-line",
       "target-relation", "target-influence-val", "target-influence-bar", "target-spy-val", "target-spy-bar",
+      "target-trade-section", "target-trade-note", "target-trade-deals", "target-trade-commodity", "target-trade-direction", "target-trade-qty", "btn-target-propose-trade",
       "btn-conventional", "conv-meta", "btn-nuke", "nuke-meta", "btn-launch-interceptor", "int-meta", "btn-launch-cyber", "cyber-meta", "btn-focus",
       "btn-cruise", "cruise-meta", "btn-drones", "drones-meta", "btn-hypersonic", "hypersonic-meta", "btn-emp", "emp-meta", "btn-bio", "bio-meta",
       "btn-propose-alliance", "ally-meta", "btn-propose-truce", "truce-meta", "btn-offer-peace", "peace-meta",
@@ -444,6 +445,36 @@ export class UIController {
         this.audio?.play?.("click");
       });
     }
+    const proposeTargetTrade = this.el["btn-target-propose-trade"];
+    if (proposeTargetTrade) {
+      proposeTargetTrade.addEventListener("click", () => {
+        const c = this.game.getSelectedCountry();
+        if (!c) return;
+        const partnerIso = c.owner || c.iso3;
+        const commodity = this.el["target-trade-commodity"]?.value || "oil";
+        const direction = this.el["target-trade-direction"]?.value || "import";
+        const qty = Math.max(5, Math.min(100, parseInt(this.el["target-trade-qty"]?.value, 10) || 20));
+        if (this.el["target-trade-qty"]) this.el["target-trade-qty"].value = qty;
+        const offer = this.game.proposeTradeDeal(partnerIso, commodity, direction, qty);
+        if (!offer) { this.toast("Trade proposal failed", "bad"); return; }
+        const partner = this.game.countryByIso.get(partnerIso);
+        this.toast(`Trade proposal sent to ${partner?.name || partnerIso}`, "good");
+        this.refreshTarget(this.game);
+        if (!this.el["economy-panel"]?.classList.contains("hidden")) this._renderEconomy();
+        this.audio?.play?.("click");
+      });
+    }
+    const targetTradeDeals = this.el["target-trade-deals"];
+    if (targetTradeDeals) {
+      targetTradeDeals.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-deal-id]");
+        if (!btn) return;
+        this.game.cancelTradeDeal(parseInt(btn.dataset.dealId, 10), this.game.playerIso, "player_cancelled");
+        this.refreshTarget(this.game);
+        if (!this.el["economy-panel"]?.classList.contains("hidden")) this._renderEconomy();
+        this.audio?.play?.("click");
+      });
+    }
 
     // Action bar
     const bm = this.el["btn-build-missile"];
@@ -821,7 +852,69 @@ export class UIController {
       if (tributeBtn) this.el["tribute-meta"].textContent = "extract funds";
     }
 
+    this._renderTargetTrade(game, c);
     this._renderTargetOps(game, c);
+  }
+
+  _renderTargetTrade(game, c) {
+    const section = this.el["target-trade-section"];
+    const dealsEl = this.el["target-trade-deals"];
+    const noteEl = this.el["target-trade-note"];
+    const commSel = this.el["target-trade-commodity"];
+    const proposeBtn = this.el["btn-target-propose-trade"];
+    if (!section || !dealsEl) return;
+    const p = game.player;
+    const partnerIso = c.owner || c.iso3;
+    if (!p || partnerIso === p.iso3) {
+      section.classList.add("hidden");
+      return;
+    }
+    section.classList.remove("hidden");
+    const partner = game.countryByIso.get(partnerIso);
+    if (noteEl) {
+      noteEl.textContent = `${flagEmoji(partner?.meta?.iso2 || partnerIso)} ${partner?.name || partnerIso}`;
+    }
+    if (commSel && commSel.options.length === 0) {
+      commSel.innerHTML = COMMODITIES.map(
+        (com) => `<option value="${com.id}">${this._escape(com.name)}</option>`
+      ).join("");
+    }
+    if (proposeBtn) {
+      proposeBtn.disabled = !partner || partner.owner === p.iso3;
+    }
+
+    const impOwner = (iso) => game.countryByIso.get(iso)?.owner || iso;
+    const deals = (game.tradeDeals || []).filter((d) => {
+      if (!d.active) return false;
+      const imp = impOwner(d.importerIso);
+      const exp = impOwner(d.exporterIso);
+      return (
+        (imp === p.iso3 && exp === partnerIso) ||
+        (exp === p.iso3 && imp === partnerIso)
+      );
+    });
+    if (deals.length === 0) {
+      dealsEl.innerHTML = `<div class="trade-empty">No active trade deals with ${this._escape(partner?.name || partnerIso)}.</div>`;
+      return;
+    }
+    dealsEl.innerHTML = deals.map((d) => {
+      const imp = game.countryByIso.get(d.importerIso);
+      const exp = game.countryByIso.get(d.exporterIso);
+      const playerImporting = impOwner(d.importerIso) === p.iso3;
+      const other = playerImporting ? exp : imp;
+      const comm = COMMODITIES.find((x) => x.id === d.commodity);
+      const remaining = Math.max(0, Math.ceil(d.until - game.time));
+      return `
+        <div class="trade-row">
+          <div class="trade-name">
+            <b>${this._escape(comm?.name || d.commodity)} · ${playerImporting ? "IMPORT" : "EXPORT"} ${d.qty}</b>
+            <small>${playerImporting ? "from" : "to"} ${this._escape(other?.name || (playerImporting ? d.exporterIso : d.importerIso))} · ${remaining}s left</small>
+          </div>
+          <div class="trade-val">${formatMoney(d.pricePerSec)}/s</div>
+          <button class="cancel-deal" data-deal-id="${d.id}">CANCEL</button>
+        </div>
+      `;
+    }).join("");
   }
 
   _renderTargetOps(game, c) {

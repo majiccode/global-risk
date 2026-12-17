@@ -634,10 +634,29 @@ button {
   top: 66px;
   right: 18px;
   width: 330px;
-  padding: 15px 16px 14px;
+  max-height: calc(100vh - 150px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-color: rgba(255, 120, 100, 0.24);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(255, 80, 60, 0.04);
 }
+.target-panel > .close-btn { z-index: 2; }
+.target-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 15px 16px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 160, 220, 0.35) transparent;
+}
+.target-scroll::-webkit-scrollbar { width: 6px; }
+.target-scroll::-webkit-scrollbar-track { background: transparent; }
+.target-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 160, 220, 0.3);
+  border-radius: 3px;
+}
+.target-scroll::-webkit-scrollbar-thumb:hover { background: rgba(120, 160, 220, 0.5); }
 .close-btn {
   position: absolute;
   top: 8px;
@@ -1040,7 +1059,7 @@ button {
   .player-panel { width: 260px; top: 10px; left: 10px; }
   .world-panel { top: 10px; width: 300px; }
   .top-actions { top: 10px; right: 10px; }
-  .target-panel { top: 60px; right: 10px; width: 300px; }
+  .target-panel { top: 60px; right: 10px; width: 300px; max-height: calc(100vh - 140px); }
   .action-bar { bottom: 10px; }
   .alerts { bottom: 120px; right: 28px; top: auto; left: auto; transform: none; }
   .help-grid { grid-template-columns: 1fr; gap: 10px; }
@@ -1051,7 +1070,7 @@ button {
   .player-stats { grid-template-columns: repeat(2, 1fr); }
   .action-bar { left: 10px; right: 10px; transform: none; justify-content: space-between; }
   .action-name { font-size: 7.5px; }
-  .target-panel { top: 120px; }
+  .target-panel { top: 120px; max-height: calc(100vh - 200px); }
 }
 
 /* ---------- events log ---------- */
@@ -1215,6 +1234,13 @@ button {
 .trade-form .primary-btn { margin-top: 0; }
 .trade-hint { margin-top: 8px; font-size: 9.5px; color: var(--dim); line-height: 1.5; }
 .trade-empty { font-size: 10.5px; color: var(--dim); padding: 8px 2px; }
+.target-trade-deals { margin-bottom: 6px; }
+.target-trade-deals .trade-row { padding: 7px 8px; gap: 7px; }
+.target-trade-deals .trade-name b { font-size: 8px; }
+.target-trade-deals .trade-name small { font-size: 8px; }
+.target-trade-form { margin-top: 6px; }
+.target-trade-form #target-trade-commodity { grid-column: 1 / -1; }
+.target-trade-form .primary-btn { grid-column: 1 / -1; width: 100%; }
 .cancel-deal {
   padding: 5px 8px;
   border-radius: 6px;
